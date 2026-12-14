@@ -143,7 +143,8 @@ export function WelcomeRoute() {
   });
   // The web version of YoraitoWork has no OpenWork Cloud. An empty app there means the server refused (or never got)
   // this browser's token, so it asks for the token instead of offering a cloud sign-in.
-  const yoraitoWeb = isYoraitoDistribution() && !isDesktopRuntime();
+  const yoraito = isYoraitoDistribution();
+  const yoraitoWeb = yoraito && !isDesktopRuntime();
   const [yoraitoToken, setYoraitoToken] = useState<"checking" | "accepted" | "refused">(yoraitoWeb ? "checking" : "accepted");
   useEffect(() => {
     if (!yoraitoWeb) return;
@@ -335,8 +336,8 @@ export function WelcomeRoute() {
         onManualFolderChange={setManualFolder}
         onUseManualFolder={handleUseManualFolder}
         showManualFolder={import.meta.env.DEV && isDesktopRuntime()}
-        onTeamSignIn={yoraitoWeb ? undefined : handleTeamSignIn}
-        onJoinOrganization={yoraitoWeb ? undefined : () => setJoinOrganizationOpen(true)}
+        onTeamSignIn={yoraito ? undefined : handleTeamSignIn}
+        onJoinOrganization={yoraito ? undefined : () => setJoinOrganizationOpen(true)}
       />
       <JoinOrganizationDialog
         open={joinOrganizationOpen}

@@ -121,7 +121,7 @@ const YORAITO_MCP_TOOLS: McpDirectoryInfo[] = [
   },
 ];
 
-// The five desktop packs ship a one-file console server in their alpha.2 installers.
+// The five desktop packs ship a one-file console server in their Windows installers.
 // Their command is an installed path, not a PATH name, so the desktop resolves it
 // from the registry's discover.win before the MCP config is written.
 const YORAITO_WINDOWS_MCP_TOOLS: McpDirectoryInfo[] = [
@@ -129,7 +129,7 @@ const YORAITO_WINDOWS_MCP_TOOLS: McpDirectoryInfo[] = [
     id: "yoraito-reporting",
     name: "Reporting",
     serverName: "yoraito-reporting",
-    description: "KPIs, variance, statements and board packs from the local reporting lake. Requires the alpha.2 Reporting installer.",
+    description: "KPIs, variance, statements and board packs from the local reporting lake. Requires the current Reporting installer.",
     type: "local",
     command: ["yoraito-reporting-mcp"],
     oauth: false,
@@ -140,7 +140,7 @@ const YORAITO_WINDOWS_MCP_TOOLS: McpDirectoryInfo[] = [
     id: "yoraito-tax",
     name: "Tax",
     serverName: "yoraito-tax",
-    description: "US individual tax preparation from the local tax data. Requires the alpha.2 Tax installer.",
+    description: "US individual tax preparation from the local tax data. Requires the current Tax installer.",
     type: "local",
     command: ["yoraito-tax-mcp"],
     oauth: false,
@@ -151,7 +151,7 @@ const YORAITO_WINDOWS_MCP_TOOLS: McpDirectoryInfo[] = [
     id: "yoraito-recon",
     name: "Recon",
     serverName: "yoraito-recon",
-    description: "Match GL, bank, subledger and processor files and review exceptions. Requires the alpha.2 Recon installer.",
+    description: "Match GL, bank, subledger and processor files and review exceptions. Requires the current Recon installer.",
     type: "local",
     command: ["yoraito-recon-mcp"],
     oauth: false,
@@ -162,7 +162,7 @@ const YORAITO_WINDOWS_MCP_TOOLS: McpDirectoryInfo[] = [
     id: "yoraito-captable",
     name: "Cap Table",
     serverName: "yoraito-captable",
-    description: "Equity, grants, vesting, SAFEs, rounds and 409A checks on this computer. Requires the alpha.2 Cap Table installer.",
+    description: "Equity, grants, vesting, SAFEs, rounds and 409A checks on this computer. Requires the current Cap Table installer.",
     type: "local",
     command: ["yoraito-captable-mcp"],
     oauth: false,
@@ -173,7 +173,7 @@ const YORAITO_WINDOWS_MCP_TOOLS: McpDirectoryInfo[] = [
     id: "yoraito-expenses",
     name: "Expenses",
     serverName: "yoraito-expenses",
-    description: "Read expenses and budgets and record proposals for a person to approve. Requires the alpha.2 Expenses installer and a running Expenses app.",
+    description: "Read expenses and budgets and record proposals for a person to approve. Requires the current Expenses installer and a running Expenses app.",
     type: "local",
     command: ["yoraito-expenses-mcp"],
     oauth: false,

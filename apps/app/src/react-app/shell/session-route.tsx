@@ -19,6 +19,7 @@ import { toast } from "@/components/ui/sonner";
 import type { ProviderListResponse } from "@opencode-ai/sdk/v2/client";
 
 import { captureAnalyticsEvent, markTaskRunStart } from "@/app/lib/analytics";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 import { trackSessionActive, trackTaskStarted } from "@/app/lib/den-telemetry";
 import { noteActivationRunStarted } from "../domains/cloud/activation/use-activation";
 import { buildDiagnosticsBundleJson } from "@/app/lib/diagnostics-bundle";
@@ -1273,7 +1274,7 @@ export function SessionRoute() {
   // policy): disable the provider in the engine on the screen everyone uses,
   // not only while Settings is open, and move a Zen default to a model the
   // person can actually use. Never re-enable Zen here; that races Disconnect.
-  const opencodeZenBlocked = checkDesktopRestriction({ restriction: "allowZenModel" });
+  const opencodeZenBlocked = isYoraitoDistribution() || checkDesktopRestriction({ restriction: "allowZenModel" });
   useEffect(() => {
     if (!opencodeZenBlocked || !providerAuthClient || !selectedWorkspaceId) return;
     void sessionProviderAuthStore.ensureProjectProviderDisabledState("opencode", true).catch((error: unknown) => {
@@ -1288,6 +1289,7 @@ export function SessionRoute() {
     const usable = entitledModelOptions.filter((option) => option.providerID !== "opencode");
     const replacement = starterModel(usable) ?? usable[0];
     if (replacement) local.setPrefs((previous) => ({ ...previous, defaultModel: { providerID: replacement.providerID, modelID: replacement.modelID }, modelVariant: null }));
+    else if (isYoraitoDistribution() && current) local.setPrefs((previous) => ({ ...previous, defaultModel: null, modelVariant: null }));
   }, [opencodeZenBlocked, entitledModelOptions, local]);
   const openWorkModelsAvailable = hasOpenWorkModelsAvailable({
     providerConnectedIds,

@@ -97,8 +97,9 @@ export function GatewayConnectRow({ provider, busy, onConnect, onCancel }: {
   );
 }
 
-export function aiProvidersDescription(input: { signedIn: boolean; organizationName?: string }) {
+export function aiProvidersDescription(input: { signedIn: boolean; organizationName?: string; yoraito?: boolean }) {
   const base = "Models your agents can use in this workspace. Keys you add here stay on this device.";
+  if (input.yoraito) return base;
   return input.signedIn
     ? `${base} Providers from ${input.organizationName || "your organization"} are included automatically and run through the OpenWork Gateway.`
     : `${base} Sign in to OpenWork to also get the providers your organization already pays for.`;
@@ -133,7 +134,7 @@ export function AiSettingsView(props: AiSettingsViewProps) {
     <SettingsPanel>
       <SettingsPanelHeading className="max-w-xl">
         <SettingsPanelTitle>{getSettingsTabLabel("ai")}</SettingsPanelTitle>
-        <SettingsPanelDescription>{aiProvidersDescription({ signedIn, organizationName: props.organizationName })}</SettingsPanelDescription>
+        <SettingsPanelDescription>{aiProvidersDescription({ signedIn, organizationName: props.organizationName, yoraito: isYoraitoDistribution() })}</SettingsPanelDescription>
       </SettingsPanelHeading>
       <Button className="shrink-0 self-start" disabled={locked || props.busy || props.providerAuthBusy || !ready} onClick={() => void props.onOpenProviderAuth()}>
         {locked ? <Lock className="size-4" /> : <Plus className="size-4" />}Connect a provider

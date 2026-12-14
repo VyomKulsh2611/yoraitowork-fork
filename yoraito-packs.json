@@ -68,7 +68,7 @@
       "name": "Tax",
       "desktopId": "tax",
       "kind": "mcp",
-      "version": "0.1.0-alpha.3",
+      "version": "0.1.0-alpha.4",
       "minWorkVersion": "0.1.0-alpha.1",
       "mcpAvailable": true,
       "mcp": {

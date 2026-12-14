@@ -10,7 +10,8 @@ import {
   type ReactNode,
 } from "react";
 
-import { MODEL_PREF_KEY, THINKING_PREF_KEY } from "../../app/constants";
+import { DEFAULT_MODEL, MODEL_PREF_KEY, THINKING_PREF_KEY } from "../../app/constants";
+import { isYoraitoDistribution } from "../../app/lib/distribution";
 import { coerceReleaseChannel } from "../../app/lib/release-channels";
 import type { ModelRef, ReleaseChannel, SettingsTab, View } from "../../app/types";
 import {
@@ -165,17 +166,31 @@ export function LocalProvider({ children }: LocalProviderProps) {
     persisted.desktopNotifications = isDesktopNotificationPreference(persisted.desktopNotifications)
       ? persisted.desktopNotifications
       : DEFAULT_DESKTOP_NOTIFICATION_PREFERENCE;
+    const yoraito = isYoraitoDistribution();
     try {
-      if (window.localStorage.getItem(MODEL_PREF_KEY) !== null) {
-        return { ...persisted, defaultModel: readStoredDefaultModel() };
+      const storedRaw = window.localStorage.getItem(MODEL_PREF_KEY);
+      if (storedRaw !== null) {
+        const stored = readStoredDefaultModel();
+        if (yoraito && stored.providerID === DEFAULT_MODEL.providerID) {
+          // YoraitoWork is local-only. A stored OpenCode Zen default from an
+          // earlier build cannot connect; clear it and let a real provider be chosen.
+          window.localStorage.removeItem(MODEL_PREF_KEY);
+        } else {
+          return { ...persisted, defaultModel: stored };
+        }
       }
     } catch {
       // Retain the preferences migration when storage is unavailable.
     }
-    if (persisted.defaultModel) return persisted;
+    if (persisted.defaultModel) {
+      if (yoraito && persisted.defaultModel.providerID === DEFAULT_MODEL.providerID) {
+        return { ...persisted, defaultModel: null, modelVariant: null };
+      }
+      return persisted;
+    }
     return {
       ...persisted,
-      defaultModel: readStoredDefaultModel(),
+      defaultModel: yoraito ? null : readStoredDefaultModel(),
     };
   });
   const prefsRef = useRef(prefs);
@@ -205,11 +220,17 @@ export function LocalProvider({ children }: LocalProviderProps) {
 
   useEffect(() => {
     const updateDefaultModel = () => {
-      const model = readStoredDefaultModel();
+      let model: ModelRef | null;
+      try {
+        const raw = window.localStorage.getItem(MODEL_PREF_KEY);
+        model = isYoraitoDistribution() && raw === null ? null : readStoredDefaultModel();
+      } catch {
+        model = readStoredDefaultModel();
+      }
       setPrefs((previous) => {
         if (
-          previous.defaultModel?.providerID === model.providerID &&
-          previous.defaultModel.modelID === model.modelID
+          previous.defaultModel?.providerID === model?.providerID &&
+          previous.defaultModel?.modelID === model?.modelID
         ) {
           return previous;
         }

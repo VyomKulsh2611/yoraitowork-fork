@@ -25,6 +25,8 @@ extraResources:
     to: NOTICE
   - from: ../../LICENSES
     to: LICENSES
+  - from: ../../yoraito-packs.json
+    to: yoraito-packs.json
 mac:
   icon: resources/icons/yoraito.icns
   category: public.app-category.finance

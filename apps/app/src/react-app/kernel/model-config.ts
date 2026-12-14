@@ -10,6 +10,7 @@ import {
   parseModelRef,
 } from "../../app/utils";
 import { normalizeModelBehaviorValue } from "../../app/lib/model-behavior";
+import { isYoraitoDistribution } from "../../app/lib/distribution";
 
 export const storedDefaultModelChangedEvent = "openwork.defaultModelChanged";
 export const workspaceDefaultModelChangedEvent = "openwork.workspaceDefaultModelChanged";
@@ -118,6 +119,12 @@ export function readStoredDefaultModel(): ModelRef {
 export function writeStoredDefaultModel(model: ModelRef): void {
   if (typeof window === "undefined") return;
   try {
+    if (isYoraitoDistribution() && model.providerID === DEFAULT_MODEL.providerID) {
+      // YoraitoWork is local-only; never persist the retired OpenCode Zen starter as a default.
+      window.localStorage.removeItem(MODEL_PREF_KEY);
+      window.dispatchEvent(new Event(storedDefaultModelChangedEvent));
+      return;
+    }
     const value = formatModelRef(model);
     if (window.localStorage.getItem(MODEL_PREF_KEY) === value) return;
     window.localStorage.setItem(MODEL_PREF_KEY, value);
