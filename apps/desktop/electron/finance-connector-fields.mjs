@@ -1,7 +1,7 @@
 // Connector fields, the ones that are secrets, and the environment variables the finance server reads them from.
 // No Electron imports, so tests can check it against the app's own definitions (apps/app/src/finance/connectors/credentials.ts):
 // a field the form shows but this list drops is never saved or passed on, which is how Tally's connector command was lost.
-export const CONNECTOR_IDS = ["quickbooks", "gusto", "plaid", "avalara", "google", "microsoft", "tally"];
+export const CONNECTOR_IDS = ["quickbooks", "gusto", "plaid", "avalara", "google", "microsoft", "tally", "businesscentral"];
 export const REQUIRED = {
   quickbooks: ["realmId", "clientId", "clientSecret", "refreshToken"],
   gusto: ["companyId", "clientId", "clientSecret", "refreshToken"],
@@ -10,6 +10,7 @@ export const REQUIRED = {
   google: ["clientId", "clientSecret", "refreshToken"],
   microsoft: ["clientId", "clientSecret", "refreshToken"],
   tally: ["mode", "company"],
+  businesscentral: ["company"],
 };
 export const FIELDS = {
   quickbooks: ["realmId", "clientId", "clientSecret", "refreshToken", "sandbox"],
@@ -19,10 +20,11 @@ export const FIELDS = {
   google: ["clientId", "clientSecret", "refreshToken", "scope"],
   microsoft: ["tenantId", "clientId", "clientSecret", "refreshToken", "scope"],
   tally: ["mode", "url", "company", "xmlDir", "outboxDir", "command"],
+  businesscentral: ["company", "tenant", "environment", "clientId", "clientSecret", "fakeLedger", "command"],
 };
-export const SECRETS = { quickbooks: ["clientSecret", "refreshToken"], gusto: ["clientSecret", "refreshToken"], plaid: ["secret", "accessToken"], avalara: ["licenseKey"], google: ["clientSecret", "refreshToken"], microsoft: ["clientSecret", "refreshToken"], tally: [] };
-/** The engine reads QuickBooks under YORAITO_QB_*, as does the connect flow; every other connector uses its own name. */
-export const envPrefix = (id) => (id === "quickbooks" ? "QB" : id.toUpperCase());
+export const SECRETS = { quickbooks: ["clientSecret", "refreshToken"], gusto: ["clientSecret", "refreshToken"], plaid: ["secret", "accessToken"], avalara: ["licenseKey"], google: ["clientSecret", "refreshToken"], microsoft: ["clientSecret", "refreshToken"], tally: [], businesscentral: ["clientSecret"] };
+/** The engine reads QuickBooks under YORAITO_QB_*, as does the connect flow, and Business Central under core's YORAITO_BC_*; every other connector uses its own name. */
+export const envPrefix = (id) => (id === "quickbooks" ? "QB" : id === "businesscentral" ? "BC" : id.toUpperCase());
 export const ENV = {
   quickbooks: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", realmId: "REALM_ID", sandbox: "SANDBOX" },
   gusto: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", companyId: "COMPANY_ID", apiBaseUrl: "API_BASE_URL", tokenUrl: "TOKEN_URL" },
@@ -31,6 +33,7 @@ export const ENV = {
   google: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
   microsoft: { tenantId: "TENANT_ID", clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
   tally: { mode: "MODE", url: "URL", company: "COMPANY", xmlDir: "XML_DIR", outboxDir: "OUTBOX_DIR", command: "MCP_COMMAND" },
+  businesscentral: { company: "COMPANY", tenant: "TENANT", environment: "ENVIRONMENT", clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", fakeLedger: "FAKE_LEDGER", command: "MCP_COMMAND" },
 };
 export function validate(id, value) {
   if (!CONNECTOR_IDS.includes(id)) throw new Error(`Unknown connector: ${id}`);

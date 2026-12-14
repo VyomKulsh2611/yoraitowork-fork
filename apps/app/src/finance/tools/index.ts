@@ -13,6 +13,7 @@ import { createCaptureTools } from "./capture-tools";
 import { createOperationRunTools } from "./operation-run-tools";
 import { createCapabilityTools } from "./capability-tools";
 import { tallyTools } from "./tally-tools";
+import { businessCentralTools } from "./businesscentral-tools";
 import { createSourceTools } from "../operations/source";
 import type { SourceSyncStore } from "../sources";
 import { artifactOperations, browserOperations, decisionOperations, documentOperations, billOfEntryOperations, layoutFormOperations, landedCostOperations, allocationOperations, stockVoucherOperations, documentOcrTools, sqlOperations, tableOperations, workbookTemplateOperations, reportOperations, statementOperations, checkOperations, shellOperations, computerOperations, humanOperations, dataSnapshotOperations, dataParquetOperations, duckdbQueryOperations, dataContractOperations, dataIngestOperations, dataRecordsOperations } from "../operations";
@@ -53,6 +54,7 @@ export function createFinanceToolRegistry(options: {
   for (const tool of taxTools) registry.register(tool);
   for (const tool of connectorHealthTools) registry.register(tool);
   for (const tool of tallyTools) registry.register(tool);
+  for (const tool of businessCentralTools) registry.register(tool);
   for (const tool of createCaptureTools(registry, options.flowDraftStore)) registry.register(tool);
   for (const tool of createOperationRunTools(registry)) registry.register(tool);
   for (const tool of createSourceTools(registry, { store: options.sourceSyncStore, cacheDir: options.sourceCacheDir })) registry.register(tool);

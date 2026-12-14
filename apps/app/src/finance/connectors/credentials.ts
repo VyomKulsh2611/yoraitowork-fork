@@ -1,4 +1,4 @@
-export const connectorIds = ["quickbooks", "gusto", "plaid", "avalara", "google", "microsoft", "tally"] as const;
+export const connectorIds = ["quickbooks", "gusto", "plaid", "avalara", "google", "microsoft", "tally", "businesscentral"] as const;
 export type ConnectorId = typeof connectorIds[number];
 
 export type ConnectorField = {
@@ -68,6 +68,18 @@ export const connectorDefinitions: ConnectorDefinition[] = [
       { key: "xmlDir", label: "Exported XML folder", kind: "text" },
       { key: "outboxDir", label: "Voucher outbox folder", kind: "text" },
       { key: "command", label: "Connector command (http mode)", kind: "text", placeholder: "yoraito-tally-mcp" },
+    ],
+  },
+  {
+    id: "businesscentral", label: "Dynamics 365 Business Central", description: "Read companies, the chart of accounts, the general ledger and the trial balance through yoraito-core's Business Central connector. Read-only. A ledger export can stand in for a live login in a demo.",
+    fields: [
+      { key: "company", label: "Company", kind: "text", required: true },
+      { key: "tenant", label: "Entra tenant (ID or domain)", kind: "text", placeholder: "contoso.onmicrosoft.com" },
+      { key: "environment", label: "Environment", kind: "text", placeholder: "production" },
+      { key: "clientId", label: "Client ID", kind: "text" },
+      { key: "clientSecret", label: "Client secret", kind: "secret" },
+      { key: "fakeLedger", label: "Demo ledger export (instead of a login)", kind: "text" },
+      { key: "command", label: "Connector command", kind: "text", placeholder: "yoraito-businesscentral-mcp" },
     ],
   },
   {
@@ -149,11 +161,17 @@ const envMap: Record<ConnectorId, Record<string, string>> = {
   google: { clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
   microsoft: { tenantId: "TENANT_ID", clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", refreshToken: "REFRESH_TOKEN", scope: "SCOPE" },
   tally: { mode: "MODE", url: "URL", company: "COMPANY", xmlDir: "XML_DIR", outboxDir: "OUTBOX_DIR", command: "MCP_COMMAND" },
+  businesscentral: { company: "COMPANY", tenant: "TENANT", environment: "ENVIRONMENT", clientId: "CLIENT_ID", clientSecret: "CLIENT_SECRET", fakeLedger: "FAKE_LEDGER", command: "MCP_COMMAND" },
 };
+
+/** The environment prefix a connector's settings use: QuickBooks reads YORAITO_QB_*, Business Central (core's name) YORAITO_BC_*. */
+export function connectorEnvPrefix(id: ConnectorId): string {
+  return id === "quickbooks" ? "QB" : id === "businesscentral" ? "BC" : id.toUpperCase();
+}
 
 export function connectorConfiguredFromEnv(id: ConnectorId, environment: Record<string, string | undefined> = process.env): boolean {
   const definition = connectorDefinition(id);
-  const prefix = id === "quickbooks" ? "QB" : id.toUpperCase();
+  const prefix = connectorEnvPrefix(id);
   return definition.fields
     .filter((field) => field.required)
     .every((field) => Boolean(environment[`YORAITO_${prefix}_${envMap[id][field.key] ?? field.key.toUpperCase()}`]?.trim()));
@@ -167,7 +185,7 @@ export function connectorEnv(store: ConnectorStore, base: Record<string, string 
     for (const [field, suffix] of Object.entries(envMap[id])) {
       const value = saved[field];
       if (value === undefined || value === "" || typeof value === "boolean" && !value) continue;
-      env[`YORAITO_${id === "quickbooks" ? "QB" : id.toUpperCase()}_${suffix}`] = String(value);
+      env[`YORAITO_${connectorEnvPrefix(id)}_${suffix}`] = String(value);
     }
   }
   return { ...base, ...env } as Record<string, string>;
