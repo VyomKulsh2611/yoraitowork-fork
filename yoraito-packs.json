@@ -68,7 +68,7 @@
       "name": "Tax",
       "desktopId": "tax",
       "kind": "mcp",
-      "version": "0.1.0-alpha.2",
+      "version": "0.1.0-alpha.3",
       "minWorkVersion": "0.1.0-alpha.1",
       "mcpAvailable": true,
       "mcp": {
@@ -78,7 +78,7 @@
       },
       "data": "~/.yoraito/tax",
       "humanApproval": true,
-      "note": "The alpha.2 Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
+      "note": "The Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
       "discover": {
         "win": "%LOCALAPPDATA%/Programs/Yoraito Tax/resources/mcp/yoraito-tax-mcp.exe"
       }
@@ -88,7 +88,7 @@
       "name": "Recon",
       "desktopId": "recon",
       "kind": "mcp",
-      "version": "0.1.0-alpha.2",
+      "version": "0.1.0-alpha.3",
       "minWorkVersion": "0.1.0-alpha.1",
       "mcpAvailable": true,
       "mcp": {
@@ -98,7 +98,7 @@
       },
       "data": "~/.yoraito-recon",
       "humanApproval": true,
-      "note": "The alpha.2 Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
+      "note": "The Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
       "discover": {
         "win": "%LOCALAPPDATA%/Programs/Yoraito Recon/resources/mcp/yoraito-recon-mcp.exe"
       }
@@ -108,7 +108,7 @@
       "name": "Cap Table",
       "desktopId": "captable",
       "kind": "mcp",
-      "version": "0.1.0-alpha.2",
+      "version": "0.1.0-alpha.3",
       "minWorkVersion": "0.1.0-alpha.1",
       "mcpAvailable": true,
       "mcp": {
@@ -118,7 +118,7 @@
       },
       "data": "~/.yoraito/captable",
       "humanApproval": true,
-      "note": "The alpha.2 Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
+      "note": "The Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
       "discover": {
         "win": "%LOCALAPPDATA%/Programs/Yoraito Cap Table/resources/mcp/yoraito-captable-mcp.exe"
       }
@@ -128,7 +128,7 @@
       "name": "Expenses",
       "desktopId": "expenses",
       "kind": "mcp",
-      "version": "0.1.0-alpha.2",
+      "version": "0.1.0-alpha.4",
       "minWorkVersion": "0.1.0-alpha.1",
       "mcpAvailable": true,
       "mcp": {
@@ -141,7 +141,7 @@
       },
       "data": "~/.yoraito/expenses",
       "humanApproval": true,
-      "note": "The alpha.2 Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
+      "note": "The Windows installer puts the server at discover.win; add that path if the command is not on PATH.",
       "discover": {
         "win": "%LOCALAPPDATA%/Programs/Yoraito Expenses/resources/mcp/yoraito-expenses-mcp.exe"
       }
