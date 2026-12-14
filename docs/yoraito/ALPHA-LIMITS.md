@@ -1,6 +1,6 @@
 # YoraitoWork public alpha limits
 
-**Status:** public alpha, version 0.1.0-alpha.1, 2026-12. The team has tested the workspace and several finance flows; this is not a complete validation of every workflow.
+**Status:** public alpha, version 0.1.0-alpha.2, 2026-12. The team has tested the workspace and several finance flows; this is not a complete validation of every workflow.
 
 ## What is tested
 
@@ -25,7 +25,7 @@
 ## Pack integration
 
 - Model Diff and Sync have standalone MCP commands. Work can add them in **Settings → MCP** when those commands are installed.
-- The `0.1.0-alpha.2` Windows desktop installers for Reporting, Tax, Recon, Cap Table and Expenses ship a standalone MCP server at `resources/mcp/<name>.exe`; add the installed path in **Settings → MCP**. The app window still runs the web app.
+- The current Windows desktop installers for Reporting, Tax, Recon, Cap Table and Expenses ship a standalone MCP server at `resources/mcp/<name>.exe`; add the installed path in **Settings → MCP**. The app window still runs the web app.
 - Evidence has a standalone MCP command (`yoraito-evidence-mcp --root FOLDER`). It is not in the shared suite because each workspace has its own root.
 - The Claude Desktop suite is separate. Installing the suite does not add its tools to YoraitoWork.
 

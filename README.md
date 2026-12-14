@@ -2,7 +2,7 @@
 
 **YoraitoWork is the free finance agent workspace.** It runs on your computer, works on your files, and keeps the work — the files, the calculations, the approvals and the evidence — in one place.
 
-**Status: public alpha, version 0.1.0-alpha.1.** The workspace and several finance flows have been tested; not every flow has. Check every output before relying on it. See [alpha limits](docs/yoraito/ALPHA-LIMITS.md) and the [release plan](docs/yoraito/RELEASE-PLAN.md).
+**Status: public alpha, version 0.1.0-alpha.2.** The workspace and several finance flows have been tested; not every flow has. Check every output before relying on it. See [alpha limits](docs/yoraito/ALPHA-LIMITS.md) and the [release plan](docs/yoraito/RELEASE-PLAN.md).
 
 ## What it is for
 
@@ -31,7 +31,7 @@ YoraitoWork is an MCP client. Each Yoraito tool keeps its own data; where a rele
 Today:
 
 - **Model Diff** and **Sync** have standalone MCP commands and can be added in **Settings → MCP** when those commands are installed.
-- **Reporting, Tax, Recon, Cap Table and Expenses** ship a standalone MCP server in their `0.1.0-alpha.2` Windows desktop installers at `resources/mcp/<name>.exe`. Add the installed path in **Settings → MCP**. The Claude suite already serves the same tools to Claude Desktop.
+- **Reporting, Tax, Recon, Cap Table and Expenses** ship a standalone MCP server in their current Windows desktop installers at `resources/mcp/<name>.exe`. Add the installed path in **Settings → MCP**. The Claude suite already serves the same tools to Claude Desktop.
 - **Evidence** has a standalone MCP command, `yoraito-evidence-mcp --root FOLDER`, plus the CLI and offline verifier.
 
 The machine-readable list is [`yoraito-packs.json`](yoraito-packs.json). The behaviour that goes with it is in [the MCP guide](docs/yoraito/MCP-TOOLS.md).
