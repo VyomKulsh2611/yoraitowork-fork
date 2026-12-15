@@ -1,6 +1,6 @@
 # YoraitoWork public alpha limits
 
-**Status:** public alpha, version 0.1.0-alpha.3, 2026-12. The team has tested the workspace and several finance flows; this is not a complete validation of every workflow.
+**Status:** public alpha, version 0.1.0-alpha.4, 2026-12. The team has tested the workspace and several finance flows; this is not a complete validation of every workflow.
 
 ## What is tested
 
