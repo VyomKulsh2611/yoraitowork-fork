@@ -28,6 +28,7 @@ const connectorCapabilities: Record<string, { canRead: boolean; canWrite: boolea
   google: { canRead: true, canWrite: true, canSync: false, localOnly: false },
   microsoft: { canRead: true, canWrite: true, canSync: false, localOnly: false },
   tally: { canRead: true, canWrite: true, canSync: false, localOnly: true },
+  businesscentral: { canRead: true, canWrite: false, canSync: false, localOnly: false },
 };
 
 function operationCapability(tool: FinanceTool): CapabilityDescriptor {
