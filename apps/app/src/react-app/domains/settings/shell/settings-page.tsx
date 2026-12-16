@@ -235,6 +235,14 @@ export const CLOUD_SETTINGS_TABS: SettingsTab[] = [
   "usage",
 ];
 
+/**
+ * The Cloud group (OpenWork Cloud account and usage limits). YoraitoWork is local-only and offers no OpenWork Cloud
+ * sign-in, so it lists none; the pages still open from a direct link.
+ */
+export function getCloudSettingsTabs(yoraito: boolean = isYoraitoDistribution()): SettingsTab[] {
+  return yoraito ? [] : CLOUD_SETTINGS_TABS;
+}
+
 export function isSettingsTabBeta(_tab: SettingsTab) {
   return false;
 }
@@ -289,7 +297,7 @@ export function useSettingsNavGroups(developerMode: boolean): SettingsNavGroups 
     hub: allowed(["general"]),
     workspace: allowed(getWorkspaceSettingsTabs()),
     global: allowed(getGlobalSettingsTabs(developerMode, platform.capabilities, { computerUse })),
-    cloud: allowed(CLOUD_SETTINGS_TABS),
+    cloud: allowed(getCloudSettingsTabs()),
   };
 }
 

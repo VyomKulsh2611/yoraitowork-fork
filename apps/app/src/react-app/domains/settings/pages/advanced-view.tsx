@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import type { OpencodeConnectStatus } from "@/app/types";
 import type { OpenworkServerClient, OpenworkCloudMcpHealth, OpenworkRuntimeConfigStatus, OpenworkServerStatus } from "@/app/lib/openwork-server";
 import { t } from "@/i18n";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 import { LayoutStack } from "../settings-layout";
 import type { useDenSession } from "../cloud/use-den-session";
 
@@ -202,10 +203,13 @@ export function AdvancedView(props: AdvancedViewProps) {
           openworkDetailLines={openworkDetailLines}
         />
 
-        <AdvancedCloudMcpDiagnosticsSection
-          cloudMcpHealth={props.cloudMcpHealth}
-          onRefresh={props.refreshCloudMcpHealth}
-        />
+        {/* OpenWork Cloud MCP delivery does not exist in the local-only YoraitoWork build. */}
+        {isYoraitoDistribution() ? null : (
+          <AdvancedCloudMcpDiagnosticsSection
+            cloudMcpHealth={props.cloudMcpHealth}
+            onRefresh={props.refreshCloudMcpHealth}
+          />
+        )}
 
         <AdvancedRuntimeConfigSourcesSection
           busy={props.busy}

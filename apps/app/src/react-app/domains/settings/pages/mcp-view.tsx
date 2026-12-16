@@ -1947,10 +1947,11 @@ export function McpView(props: McpViewProps) {
         <LibraryEmptyState
           filter={filter}
           searching={Boolean(search.trim())}
-          cloudIssue={cloudIssue}
+          // YoraitoWork is local-only: no "Your Cloud Library" sign-in copy or Cloud account button.
+          cloudIssue={isYoraitoDistribution() ? undefined : cloudIssue}
           onAdd={!addDisabledReason && libraryAddKinds[0] ? () => handleAddKind(libraryAddKinds[0]) : undefined}
           onClearSearch={() => setSearch("")}
-          onOpenCloudAccount={!libraryCloudSignedIn || !activeOrganizationId ? props.onOpenCloudAccount : undefined}
+          onOpenCloudAccount={!isYoraitoDistribution() && (!libraryCloudSignedIn || !activeOrganizationId) ? props.onOpenCloudAccount : undefined}
           onRefresh={denAuth.status === "unavailable" || inventoryError ? props.onRefresh : undefined}
           error={inventoryError}
         />
