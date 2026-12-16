@@ -561,8 +561,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       if (missing.length) throw new Error(`Missing input: ${missing.map((slot) => slot.label).join(", ")}`);
       const result = await desktopBridge.financeFlowRunStored(flow.id, inputs) as { status?: string; manifest?: RunSummary; paused?: { message?: string } };
       setMessage(result.status === "ok" ? `${flow.name} completed.` : result.paused?.message ?? `${flow.name} is ${result.status ?? "unknown"}.`);
-      if (result.manifest && sessionId) { setFinishedRun(result.manifest); if (mounted.current) await openRun(result.manifest); }
-      else if (result.manifest && mounted.current) await openRun(result.manifest);
+      if (result.manifest) { setFinishedRun(result.manifest); if (mounted.current) await openRun(result.manifest); }
       await load();
     } catch (nextError) { setError(errorText(nextError)); }
     finally { setBusy(""); }
@@ -577,8 +576,10 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
 
   const openRun = async (run: RunSummary) => {
     setError("");
-    if (sessionId) {
-      const key = getSidePanelSessionKey(sessionId);
+    // A run opens in the right-hand panel, as a file or a page does. With no chat open (the app starts on the
+    // new-task screen, and Flows opened from there has no session) the panel's own no-session tabs are used.
+    try {
+      const key = getSidePanelSessionKey(sessionId ?? null);
       usePanelTabStore.getState().openTab(key, {
         id: `flow-run:${run.runId}`,
         type: "flow-run",
@@ -589,6 +590,8 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
       });
       useUiStateStore.getState().setSidePanelState(key, "panel");
       return;
+    } catch {
+      // The panel could not take the run: show it on this page instead, as before.
     }
     setSelectedRun(run); setEvidence(null);
     try { setEvidence(await desktopBridge.financeFlowEvidence(run.runId)); }
