@@ -472,7 +472,7 @@ describe("flow evidence PDF", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 20_000); // The first PDF loads its fonts: over 5 s when other test files run beside it.
 });
 
 import { MemoryFlowDraftStore } from "../src/finance/flows/store";
