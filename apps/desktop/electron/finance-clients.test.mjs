@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createClientRegistry } from "./finance-clients.mjs";
+import { createClientRegistry, mergeClientEnv } from "./finance-clients.mjs";
 
 test("isolates client storage and preserves legacy data in the default client", async () => {
   const root = mkdtempSync(join(tmpdir(), "yoraito-clients-"));
@@ -39,4 +39,28 @@ test("a new profile's first company has a neutral name, not the computer account
     assert.equal(clients[0].name, "My company");
     assert.notEqual(clients[0].name, (await import("node:os")).userInfo().username);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("the workbench uses the client's folder, not the active link, unless the person set a path", () => {
+  const root = join(tmpdir(), "yoraito-finance");
+  const scoped = {
+    YORAITO_JOURNAL_APPROVAL_DIR: join(root, "clients", "acme", "journal-approvals"),
+    YORAITO_FLOW_DIR: join(root, "clients", "acme", "flows"),
+    YORAITO_RUN_DIR: join(root, "clients", "acme", "runs"),
+    YORAITO_CLIENT_ID: "acme",
+  };
+  const env = mergeClientEnv(scoped, {
+    // Startup defaults through the link: replaced by the client's own folder.
+    YORAITO_JOURNAL_APPROVAL_DIR: join(root, "active", "journal-approvals"),
+    YORAITO_RUN_DIR: join(root, "active"),
+    // A path the person chose: kept.
+    YORAITO_FLOW_DIR: join(tmpdir(), "my-flows"),
+    YORAITO_CLIENT_ID: "  ",
+  }, root);
+  assert.equal(env.YORAITO_JOURNAL_APPROVAL_DIR, scoped.YORAITO_JOURNAL_APPROVAL_DIR);
+  assert.equal(env.YORAITO_RUN_DIR, scoped.YORAITO_RUN_DIR);
+  assert.equal(env.YORAITO_FLOW_DIR, join(tmpdir(), "my-flows"));
+  assert.equal(env.YORAITO_CLIENT_ID, "acme");
+  // A sibling folder whose name only starts with "active" is not the link.
+  assert.equal(mergeClientEnv({ YORAITO_RUN_DIR: "x" }, { YORAITO_RUN_DIR: join(root, "active-old", "runs") }, root).YORAITO_RUN_DIR, join(root, "active-old", "runs"));
 });

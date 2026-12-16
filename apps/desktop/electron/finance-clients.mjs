@@ -10,6 +10,27 @@ function safeId(value) {
   return id;
 }
 
+/**
+ * The environment the in-app workbench uses for the active client: the client's own folders, unless the person set a
+ * YORAITO_* path themselves. The startup defaults point at `<finance>/active/...`, the link the chat's finance server
+ * follows across client switches; they are not the person's choice, so the workbench takes the client's folder
+ * (`<finance>/clients/<id>/...`, the same files) instead. That keeps journals, flows and approvals working where the
+ * link cannot be followed: a drive without junctions, or a sandbox that redirects AppData (mkdir then fails ENOTDIR).
+ */
+export function mergeClientEnv(scoped, processEnv, financeRoot) {
+  const linkRoot = path.resolve(financeRoot, "active");
+  const viaLink = (value) => {
+    const relative = path.relative(linkRoot, path.resolve(value));
+    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+  };
+  const env = {};
+  for (const [key, value] of Object.entries(scoped)) {
+    const override = processEnv[key]?.trim();
+    env[key] = override && !viaLink(override) ? override : value;
+  }
+  return env;
+}
+
 export function createClientRegistry(root) {
   const registryPath = path.join(root, "clients.json");
   const activePath = path.join(root, "active-client.json");

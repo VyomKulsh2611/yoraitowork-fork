@@ -1,6 +1,6 @@
 import path from "node:path";
 import { app } from "electron";
-import { createClientRegistry } from "./finance-clients.mjs";
+import { createClientRegistry, mergeClientEnv } from "./finance-clients.mjs";
 
 let registry = null;
 function instance() {
@@ -27,9 +27,5 @@ export async function financeClientSetActive(id) {
 export async function financeClientEnv(clientId) {
   const scoped = await instance().env(clientId);
   if (clientId) return scoped;
-  const env = {};
-  for (const [key, value] of Object.entries(scoped)) {
-    env[key] = process.env[key]?.trim() || value;
-  }
-  return env;
+  return mergeClientEnv(scoped, process.env, path.join(app.getPath("userData"), "finance"));
 }
