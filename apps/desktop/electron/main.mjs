@@ -2096,7 +2096,7 @@ const desktopCommandHandlers = {
   "financeConnectorList": async () => financeConnectorList(),
   "financeConnectorSave": async (_event, id, config) => financeConnectorSave(id, config),
   "financeConnectorDelete": async (_event, id) => financeConnectorDelete(id),
-  "financeConnectorOAuth": async (_event, id) => financeConnectorOAuth(id),
+  "financeConnectorOAuth": async (_event, id, app) => financeConnectorOAuth(id, app),
   "workspaceBootstrap": async (event, ...args) => {
       return workspaceStore.readWorkspaceState();
   },

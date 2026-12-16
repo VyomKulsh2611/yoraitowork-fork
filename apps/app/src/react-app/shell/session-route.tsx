@@ -131,7 +131,8 @@ import { DashboardPage } from "@/react-app/domains/dashboard/dashboard-page";
 import { FinanceFlowsPage } from "@/react-app/domains/finance-flows/finance-flows-page";
 import { localFlag } from "@/app/lib/distribution";
 import { sidebarDestinations } from "./sidebar-destinations";
-import { flowsSidebarProps } from "@/react-app/domains/finance-flows/flows-sidebar-props";
+import { connectorsSidebarProps, flowsSidebarProps } from "@/react-app/domains/finance-flows/flows-sidebar-props";
+import { ConnectorsPage } from "@/react-app/domains/finance-flows/connectors-page";
 import { useDashboardDeploymentAvailability } from "@/react-app/domains/dashboard/dashboard-availability";
 import { useAutomationDeploymentEnabled } from "@/react-app/domains/automations/automation-availability";
 import { automationsStateChangedEvent } from "@/react-app/domains/automations/automation-events";
@@ -484,6 +485,8 @@ export function SessionRoute() {
   const requestedPendingId = new URLSearchParams(location.search).get("pendingConversation");
   const [automationsNeedAttention, setAutomationsNeedAttention] = useState(false);
   const [financeFlowsOpen, setFinanceFlowsOpen] = useState(false);
+  // Connectors is shown over the other pages the same way as Flows; the two never show at once.
+  const [financeConnectorsOpen, setFinanceConnectorsOpen] = useState(false);
   useEffect(() => {
     if (activityRouteRequested && !shellConfig.notifications) navigate("/", { replace: true });
   }, [activityRouteRequested, navigate, shellConfig.notifications]);
@@ -1704,7 +1707,7 @@ export function SessionRoute() {
   // Flows is shown over the other pages while it is open, so choosing Dashboard, Automations, Library or Activity in the
   // sidebar must close it, or the sidebar changes and the page does not.
   useEffect(() => {
-    if (activityRouteActive || appsRouteActive || automationsRouteActive || dashboardRouteActive || calendarRouteActive || extensionsMainOpen) setFinanceFlowsOpen(false);
+    if (activityRouteActive || appsRouteActive || automationsRouteActive || dashboardRouteActive || calendarRouteActive || extensionsMainOpen) { setFinanceFlowsOpen(false); setFinanceConnectorsOpen(false); }
   }, [activityRouteActive, appsRouteActive, automationsRouteActive, dashboardRouteActive, calendarRouteActive, extensionsMainOpen]);
   const [libraryHeaderActionsTarget, setLibraryHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
   const [dashboardHeaderActionsTarget, setDashboardHeaderActionsTarget] = useState<HTMLDivElement | null>(null);
@@ -2840,7 +2843,7 @@ export function SessionRoute() {
 
   const handleCreateTaskInWorkspace = useCallback((workspaceId: string) => {
     // Flows is an overlay on the session route: starting a session from it (button, Ctrl+N, palette) must leave it.
-    setFinanceFlowsOpen(false);
+    setFinanceFlowsOpen(false); setFinanceConnectorsOpen(false);
     openNewSessionDraft({ workspaceId }, navigate);
     focusPromptSoon();
   }, [navigate]);
@@ -4058,9 +4061,9 @@ export function SessionRoute() {
         />
       }
       // Page titles match their sidebar labels.
-      primaryTitle={activityRouteActive ? t("activity.title") : appsRouteActive ? "Dashboard" : automationsRouteActive ? "Automations" : financeFlowsOpen ? "Flows" : calendarRouteActive ? "Calendar" : dashboardRouteActive ? "Dashboard" : undefined}
+      primaryTitle={activityRouteActive ? t("activity.title") : appsRouteActive ? "Dashboard" : automationsRouteActive ? "Automations" : financeFlowsOpen ? "Flows" : financeConnectorsOpen ? "Connectors" : calendarRouteActive ? "Calendar" : dashboardRouteActive ? "Dashboard" : undefined}
       // Dashboard, Automations and Library share one flat page surface.
-      primarySurface={activityRouteActive || dashboardRouteActive || automationsRouteActive || financeFlowsOpen || calendarRouteActive || extensionsMainOpen ? "flat" : undefined}
+      primarySurface={activityRouteActive || dashboardRouteActive || automationsRouteActive || financeFlowsOpen || financeConnectorsOpen || calendarRouteActive || extensionsMainOpen ? "flat" : undefined}
       primarySlotIsConversation={!activityRouteActive && Boolean(pendingConversation || remoteTaskRouteActive)}
       primaryHeader={remoteTaskRouteActive && remoteThreadKey ? <RemoteSessionHeader key={remoteThreadKey} threadKey={remoteThreadKey} navigation={remoteHelperNavigation} /> : undefined}
       onOpenRemoteTask={remoteHelperViewEnabled ? openRemoteTask : undefined}
@@ -4069,14 +4072,17 @@ export function SessionRoute() {
           simple={localFlag(local.prefs.featureFlags?.financeFlowsSimple)}
           sessionId={selectedSessionId}
           workspaceRoot={selectedWorkspaceRoot}
-          onClose={() => setFinanceFlowsOpen(false)}
+          onClose={() => { setFinanceFlowsOpen(false); setFinanceConnectorsOpen(false); }}
+          onOpenConnectors={() => { setFinanceFlowsOpen(false); setFinanceConnectorsOpen(true); }}
           captureSessions={captureSessions}
           onCaptureSession={captureFinanceSession}
           onAuthor={(prompt) => {
-            setFinanceFlowsOpen(false);
+            setFinanceFlowsOpen(false); setFinanceConnectorsOpen(false);
             void handleChatFirstTask(prompt);
           }}
         />
+      ) : financeConnectorsOpen ? (
+        <ConnectorsPage onOpenFlows={() => { setFinanceConnectorsOpen(false); setFinanceFlowsOpen(true); }} />
       ) : remoteTaskRouteActive && remoteThreadKey ? (
         <RemoteSessionSurface key={remoteThreadKey} threadKey={remoteThreadKey} navigation={remoteHelperNavigation} />
       ) : pendingConversation ? <PendingConversationView conversation={pendingConversation} composer={newTaskComposerContext} /> : appsRouteActive ? (
@@ -4140,7 +4146,8 @@ export function SessionRoute() {
         sidebarHydratedFromCache: Object.values(sessionsByWorkspaceId).some((list) => list.length > 0),
         startupPhase: effectiveLoading ? "nativeInit" : "ready",
         automationsActive: automationsRouteActive,
-        ...flowsSidebarProps(financeFlowsOpen, () => setFinanceFlowsOpen(true)),
+        ...flowsSidebarProps(financeFlowsOpen, () => { setFinanceConnectorsOpen(false); setFinanceFlowsOpen(true); }),
+        ...connectorsSidebarProps(financeConnectorsOpen, () => { setFinanceFlowsOpen(false); setFinanceConnectorsOpen(true); }),
         automationsNeedAttention,
         onOpenAutomations: automationsSurfaceAvailable
           ? () => {
@@ -4182,7 +4189,7 @@ export function SessionRoute() {
           return true;
         },
         onOpenSession: (workspaceId, sessionId) => {
-          setFinanceFlowsOpen(false);
+          setFinanceFlowsOpen(false); setFinanceConnectorsOpen(false);
           setLegacySelectedWorkspaceId(workspaceId);
           writeActiveWorkspaceId(workspaceId || null);
           writeLastSessionFor(workspaceId, sessionId);
@@ -4190,7 +4197,7 @@ export function SessionRoute() {
         },
         onPrefetchSession: handlePrefetchSession,
         onCreateTaskInWorkspace: (workspaceId, groupId) => {
-          setFinanceFlowsOpen(false);
+          setFinanceFlowsOpen(false); setFinanceConnectorsOpen(false);
           openNewSessionDraft({ workspaceId, groupId }, navigate);
           focusPromptSoon();
         },
@@ -4203,7 +4210,7 @@ export function SessionRoute() {
           attachments,
           handoff?: NewTaskComposerHandoff,
         ) => {
-          setFinanceFlowsOpen(false);
+          setFinanceFlowsOpen(false); setFinanceConnectorsOpen(false);
           const destination = handoff?.destination ?? { workspaceId };
           workspaceId = destination.workspaceId;
           const agent = newTaskAgent;

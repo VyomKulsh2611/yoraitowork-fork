@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createServer } from "node:http";
 // @ts-expect-error — shared desktop ESM implementation.
-import { authorizationUrl, createPkce, exchangeAuthorizationCode, oauthConfigFromEnv, refreshOAuthToken } from "../../desktop/electron/finance-oauth.mjs";
+import { authorizationUrl, createPkce, exchangeAuthorizationCode, oauthConfigFromEnv, oauthEnvironment, refreshOAuthToken } from "../../desktop/electron/finance-oauth.mjs";
 
 const servers: Array<{ close: () => Promise<void> }> = [];
 afterEach(async () => { await Promise.all(servers.splice(0).map((server) => server.close())); });
@@ -20,6 +20,16 @@ async function fakeOAuth() {
 }
 
 describe("OAuth authorization code flow", () => {
+  test("the client ID and secret typed on the Connectors page reach the sign-in without being saved first", () => {
+    const base = { YORAITO_QB_CLIENT_ID: "saved-id", OTHER: "kept" };
+    const env = oauthEnvironment("quickbooks", { clientId: " typed-id ", clientSecret: "typed-secret" }, base);
+    expect(oauthConfigFromEnv("quickbooks", env)).toMatchObject({ clientId: "typed-id", clientSecret: "typed-secret" });
+    expect(env.OTHER).toBe("kept");
+    expect(base.YORAITO_QB_CLIENT_ID).toBe("saved-id");
+    // Nothing typed: the saved values stand.
+    expect(oauthEnvironment("gusto", {}, { YORAITO_GUSTO_CLIENT_ID: "g", YORAITO_GUSTO_CLIENT_SECRET: "s" })).toMatchObject({ YORAITO_GUSTO_CLIENT_ID: "g" });
+  });
+
   test("builds an authorize URL with state and PKCE and exchanges the code", async () => {
     const fake = await fakeOAuth();
     const config = oauthConfigFromEnv("google", {

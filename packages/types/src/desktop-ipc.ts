@@ -478,7 +478,7 @@ export type DesktopCommandMap = {
   financeConnectorList: { args: []; result: unknown[] };
   financeConnectorSave: { args: [id: string, config: Record<string, unknown>]; result: unknown };
   financeConnectorDelete: { args: [id: string]; result: unknown };
-  financeConnectorOAuth: { args: [id: string]; result: unknown };
+  financeConnectorOAuth: { args: [id: string, app?: { clientId?: string; clientSecret?: string }]; result: unknown };
   financeConnectorHealth: { args: [id: string]; result: unknown };
 
   workspaceBootstrap: { args: []; result: WorkspaceList };

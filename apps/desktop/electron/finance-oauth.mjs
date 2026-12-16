@@ -12,6 +12,17 @@ function prefix(id) {
   return id === "quickbooks" ? "QB" : id.toUpperCase();
 }
 
+/** The environment for a sign-in, with the app's client ID and secret typed on the Connectors page put in. Without
+ * them the saved connector values and the process environment are used, as before. */
+export function oauthEnvironment(id, app, environment = process.env) {
+  const next = { ...environment };
+  const clientId = typeof app?.clientId === "string" ? app.clientId.trim() : "";
+  const clientSecret = typeof app?.clientSecret === "string" ? app.clientSecret.trim() : "";
+  if (clientId) next[`YORAITO_${prefix(id)}_CLIENT_ID`] = clientId;
+  if (clientSecret) next[`YORAITO_${prefix(id)}_CLIENT_SECRET`] = clientSecret;
+  return next;
+}
+
 export function oauthConfigFromEnv(id, environment = process.env) {
   const provider = PROVIDERS[id];
   if (!provider) throw new Error(`OAuth is not supported for ${id}.`);
