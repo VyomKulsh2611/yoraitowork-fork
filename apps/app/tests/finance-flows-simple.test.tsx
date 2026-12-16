@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { act } from "react";
+import { usePanelTabStore } from "../src/react-app/domains/session/panel/panel-tab-store";
 
 // React reads the DOM's event support when react-dom is first imported, so register the DOM first and import after.
 let createRoot: typeof import("react-dom/client")["createRoot"];
@@ -194,8 +195,12 @@ describe("the plain Flows page", () => {
       outputs: { workbook: { path: "C:\Users\example\Documents\YoraitoWork results\Example\Monthly billing run\2026-11-10 16-42-00/Billing summary.xlsx", sha256: "c".repeat(64) } },
     };
     const { container, done } = await mount({ simple: true, runs: [run] });
+    // A run opens in the right-hand panel; this card is what the page shows when the panel cannot take it.
+    const openTab = usePanelTabStore.getState().openTab;
+    usePanelTabStore.setState({ openTab: () => { throw new Error("no panel"); } });
     const recent = container.querySelector<HTMLButtonElement>(`[data-flow-run="${RUN_OK.runId}"]`);
     await act(async () => { recent?.click(); await new Promise((resolve) => setTimeout(resolve, 30)); });
+    usePanelTabStore.setState({ openTab });
     const detail = container.querySelector("[data-flow-run-detail]");
     expect(detail?.querySelector("[data-flow-run-plain-summary]")?.textContent).toStartWith(`Finished · ${shortWhen(RUN_OK.finishedAt)}`);
     const file = detail?.querySelector("[data-flow-result-file]");

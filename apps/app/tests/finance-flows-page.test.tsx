@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 
 import { FinanceFlowsPage } from "../src/react-app/domains/finance-flows/finance-flows-page";
 import { usePanelTabStore } from "../src/react-app/domains/session/panel/panel-tab-store";
+import { getSidePanelSessionKey } from "../src/react-app/domains/session/panel/side-panel-session";
 import { useUiStateStore } from "../src/react-app/shell/ui-state-store";
 
 beforeAll(() => {
@@ -398,12 +399,35 @@ describe("finance flows page: a run you start opens for you", () => {
     }
   });
 
-  test("with no chat session the run shows inline, and its ids and hashes sit under Technical details", async () => {
+  test("with no chat session the run still opens in the right-hand panel, not on the page", async () => {
+    const key = getSidePanelSessionKey(null);
+    const clear = () => { usePanelTabStore.getState().clearSession(key); useUiStateStore.getState().setSidePanelState(key, null); };
+    clear();
+    (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = bridge(async () => ({ status: "ok", manifest }));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => { root.render(<FinanceFlowsPage simple workspaceRoot="/tmp/workspace" />); await new Promise((resolve) => setTimeout(resolve, 20)); });
+      await clickRun(container);
+      expect(usePanelTabStore.getState().sessions[key]?.tabs.find((entry) => entry.type === "flow-run")).toMatchObject({ runId: "run_new" });
+      expect(useUiStateStore.getState().sidePanelState[key]).toBe("panel");
+      expect(container.querySelector("[data-flow-run-detail]")).toBeNull();
+    } finally {
+      await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
+      container.remove(); clear();
+      delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
+    }
+  });
+
+  test("when the panel cannot take the run it shows inline, and its ids and hashes sit under Technical details", async () => {
     const withSteps = { ...manifest, steps: [{ stepId: "a", op: "table.read", mode: "executed", inputHash: "1".repeat(64), outputHash: "2".repeat(64) }, { stepId: "b", op: "table.group", mode: "cached", inputHash: "1".repeat(64), outputHash: "3".repeat(64) }] };
     (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = bridge(async () => ({ status: "ok", manifest: withSteps }));
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
+    const openTab = usePanelTabStore.getState().openTab;
+    usePanelTabStore.setState({ openTab: () => { throw new Error("no panel"); } });
     try {
       await act(async () => { root.render(<FinanceFlowsPage simple workspaceRoot="/tmp/workspace" />); await new Promise((resolve) => setTimeout(resolve, 20)); });
       await clickRun(container);
@@ -422,6 +446,7 @@ describe("finance flows page: a run you start opens for you", () => {
       expect(ledger?.textContent).toContain("Ledger verified · 2 events");
       expect(ledger?.closest("[data-flow-technical]")).toBeNull();
     } finally {
+      usePanelTabStore.setState({ openTab });
       await act(async () => { root.unmount(); await new Promise((resolve) => setTimeout(resolve, 50)); });
       container.remove();
       delete (window as unknown as { __OPENWORK_ELECTRON__?: unknown }).__OPENWORK_ELECTRON__;
