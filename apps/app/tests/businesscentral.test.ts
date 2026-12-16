@@ -112,6 +112,22 @@ describe("Business Central connector", () => {
     expect(status?.secrets.clientSecret).toBe(true);
   });
 
+  test("Check in Connections works for Business Central and refuses an unknown connector", async () => {
+    await fakeConnector();
+    const saved = { ...process.env };
+    Object.assign(process.env, FAKE_ENV);
+    try {
+      const health = createFinanceToolRegistry().get("finance.connector.health")!;
+      const result = await health.run({ id: "businesscentral" } as never) as { ok: boolean; detail: { companies: number; fake: boolean } };
+      expect(result.ok).toBe(true);
+      expect(result.detail).toEqual({ companies: 1, fake: true });
+      expect(health.inputSchema.safeParse({ id: "tally" }).success).toBe(true);
+      expect(health.inputSchema.safeParse({ id: "not-a-connector" }).success).toBe(false);
+    } finally {
+      for (const key of Object.keys(FAKE_ENV)) if (!(key in saved)) delete process.env[key];
+    }
+  });
+
   test("the tools are registered and read-only", () => {
     const registry = createFinanceToolRegistry();
     const read = registry.get("connector.businesscentral.read");
