@@ -1116,8 +1116,8 @@ importers:
   packages/ui:
     dependencies:
       '@paper-design/shaders':
-        specifier: 0.0.82
-        version: 0.0.82
+        specifier: 0.0.84
+        version: 0.0.84
       '@paper-design/shaders-react':
         specifier: 0.0.72
         version: 0.0.72(@types/react@19.2.14)(react@19.2.8)
@@ -2762,8 +2762,8 @@ packages:
   '@paper-design/shaders@0.0.72':
     resolution: {integrity: sha512-rk2BFuV5ood2DaivbxJC2jQMzaB434isDUzdUQ85Cy0OWnUMuxl8kyGMR74TDPyjo3EvcHIyreNLkJdRG+GfSA==}
 
-  '@paper-design/shaders@0.0.82':
-    resolution: {integrity: sha512-eCxYQrrCxRVc4KG8sLSQecsq8Ymstbaq/FqZjq/fhOa6UiR1ZZfdMO5IJpHmwL0GYmfzvZVQ4l8ZOLux0uLVdg==}
+  '@paper-design/shaders@0.0.84':
+    resolution: {integrity: sha512-Ujcxv+nMB6Mvp7Ew3fRWU/QtEXSxR4KOZTKrgMkVV7Q66EEuDlhpFasbMcmIs9Qd2mzfnIGDxpYCTS0Q1gdQxA==}
 
   '@pdf-lib/standard-fonts@1.0.0':
     resolution: {integrity: sha512-hU30BK9IUN/su0Mn9VdlVKsWBS6GyhVfqjwl1FjZN4TxP6cCw0jP2w7V3Hf5uX7M0AZJ16vey9yE0ny7Sa59ZA==}
@@ -9655,7 +9655,7 @@ snapshots:
 
   '@paper-design/shaders@0.0.72': {}
 
-  '@paper-design/shaders@0.0.82': {}
+  '@paper-design/shaders@0.0.84': {}
 
   '@pdf-lib/standard-fonts@1.0.0':
     dependencies:
