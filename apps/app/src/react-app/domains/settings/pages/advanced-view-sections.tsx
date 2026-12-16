@@ -304,11 +304,13 @@ interface AdvancedRuntimeSectionProps {
 }
 
 export function AdvancedRuntimeSection(props: AdvancedRuntimeSectionProps) {
+  // YoraitoWork runs the same local server under its own name.
+  const yoraito = isYoraitoDistribution();
   return (
     <LayoutSection id="advanced-runtime">
       <LayoutSectionHeader>
         <LayoutSectionTitle>{t("settings.runtime_title")}</LayoutSectionTitle>
-        <LayoutSectionDescription>{t("settings.runtime_desc")}</LayoutSectionDescription>
+        <LayoutSectionDescription>{yoraito ? t("settings.runtime_desc_yoraito") : t("settings.runtime_desc")}</LayoutSectionDescription>
       </LayoutSectionHeader>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -322,8 +324,8 @@ export function AdvancedRuntimeSection(props: AdvancedRuntimeSectionProps) {
         />
         <RuntimeStatusCard
           icon={<Server size={18} />}
-          title={t("settings.openwork_server_label")}
-          description={t("settings.openwork_server_desc")}
+          title={yoraito ? t("settings.yoraito_server_label") : t("settings.openwork_server_label")}
+          description={yoraito ? t("settings.yoraito_server_desc") : t("settings.openwork_server_desc")}
           statusLabel={props.openworkStatusLabel}
           tone={props.openworkTone}
           detailLines={props.openworkDetailLines}
@@ -596,17 +598,23 @@ function RuntimeConfigSourceBlock(props: {
   );
 }
 
+/** The product name in Settings copy: the YoraitoWork build runs the same runtime under its own name. */
+function productName(): string {
+  return isYoraitoDistribution() ? "YoraitoWork" : "OpenWork";
+}
+
 export function AdvancedRuntimeConfigSourcesSection(props: AdvancedRuntimeConfigSourcesSectionProps) {
   const effectiveRuntimeConfig = props.configStatus
     ? sanitizedConfig(props.configStatus.effectiveRuntime ?? props.configStatus.runtime)
     : null;
   const runtimeConfig = props.configStatus ? sanitizedConfig(props.configStatus.runtime) : null;
+  const product = productName();
   return (
     <LayoutSection id="advanced-config-sources">
       <LayoutSectionHeader>
         <LayoutSectionTitle>OpenCode config sources</LayoutSectionTitle>
         <LayoutSectionDescription>
-          Inspect what OpenWork controls at runtime versus what belongs to your workspace config. This works through the OpenWork server and does not require the OpenCode engine to be healthy.
+          Inspect what {product} controls at runtime versus what belongs to your workspace config. This works through the {product} server and does not require the OpenCode engine to be healthy.
         </LayoutSectionDescription>
       </LayoutSectionHeader>
 
@@ -614,7 +622,7 @@ export function AdvancedRuntimeConfigSourcesSection(props: AdvancedRuntimeConfig
         <LayoutSectionItemHeader>
           <LayoutSectionItemTitle>Config source snapshot</LayoutSectionItemTitle>
           <LayoutSectionItemDescription>
-            Shows the OpenWork runtime database, the injected runtime config, and the workspace-owned OpenCode config files.
+            Shows the {product} runtime database, the injected runtime config, and the workspace-owned OpenCode config files.
           </LayoutSectionItemDescription>
           <LayoutSectionItemHeaderActions>
             <Button
@@ -633,9 +641,9 @@ export function AdvancedRuntimeConfigSourcesSection(props: AdvancedRuntimeConfig
         {props.configStatus ? (
           <div className="space-y-3 rounded-xl border border-gray-6 bg-gray-1/60 p-3 text-xs text-gray-10">
             <div className="space-y-2 rounded-xl border border-blue-6/50 bg-blue-2/40 p-3">
-              <div className="font-medium text-gray-12">Desired OpenWork runtime config</div>
+              <div className="font-medium text-gray-12">Desired {product} runtime config</div>
               <div className="text-[11px] text-gray-9">
-                This is the OpenWork-built config object requested for the runtime database and injected safely by the server. Sensitive headers are redacted here.
+                This is the {product}-built config object requested for the runtime database and injected safely by the server. Sensitive headers are redacted here.
               </div>
               <RuntimeConfigSummary config={effectiveRuntimeConfig ?? {}} />
               <details className="rounded-lg bg-gray-3 p-2">
@@ -650,7 +658,7 @@ export function AdvancedRuntimeConfigSourcesSection(props: AdvancedRuntimeConfig
                 <div>
                   <div className="font-medium text-gray-12">OpenCode source breakdown</div>
                   <div className="text-[11px] text-gray-9">
-                    OpenCode also reads its own project and global config files. OpenWork injects the runtime config separately; for OpenWork-managed keys, the injected config is the source to inspect.
+                    OpenCode also reads its own project and global config files. {product} injects the runtime config separately; for {product}-managed keys, the injected config is the source to inspect.
                   </div>
                 </div>
                 <RuntimeConfigSourceBlock
@@ -670,14 +678,14 @@ export function AdvancedRuntimeConfigSourcesSection(props: AdvancedRuntimeConfig
                   config={props.configStatus.sources.globalOpencode.config}
                 />
                 <RuntimeConfigSourceBlock
-                  title="OpenWork runtime DB"
-                  description="OpenWork-managed runtime values stored outside workspace files."
+                  title={`${product} runtime DB`}
+                  description={`${product}-managed runtime values stored outside workspace files.`}
                   keys={props.configStatus.sources.runtimeDatabase.keys}
                   config={props.configStatus.sources.runtimeDatabase.config}
                 />
                 <RuntimeConfigSourceBlock
-                  title="OpenWork injected config"
-                  description="The object OpenWork injects into OpenCode at runtime."
+                  title={`${product} injected config`}
+                  description={`The object ${product} injects into OpenCode at runtime.`}
                   keys={props.configStatus.sources.injected.keys}
                   config={props.configStatus.sources.injected.config}
                 />
@@ -709,6 +717,7 @@ export function AdvancedRuntimeConfigSourcesSection(props: AdvancedRuntimeConfig
 export function AdvancedWorkspaceRunModeSection() {
   const { workspaceRunModeEnabled, toggleWorkspaceRunMode } = useFeatureFlagsPreferences();
   const restricted = useDesktopRestriction("allowControlSettings");
+  const product = productName();
   return (
     <LayoutSection id="advanced-workspace-run-mode">
       <LayoutSectionHeader>
@@ -719,7 +728,7 @@ export function AdvancedWorkspaceRunModeSection() {
         <LayoutSectionItemHeader>
           <LayoutSectionItemTitle>Show workspace run mode</LayoutSectionItemTitle>
           <LayoutSectionItemDescription>
-            Choose when OpenWork asks before acting, using the icon beside attachments. Off by default. Available with the standard desktop engine.
+            Choose when {product} asks before acting, using the icon beside attachments. Off by default. Available with the standard desktop engine.
           </LayoutSectionItemDescription>
           <LayoutSectionItemHeaderActions>
             <Switch

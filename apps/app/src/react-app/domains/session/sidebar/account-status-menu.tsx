@@ -475,7 +475,7 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
             Run diagnostics
           </DropdownMenuItem>
         ) : null}
-        {promoVisible ? (
+        {promoVisible && !yoraito ? (
           <DropdownMenuItem
             onClick={() => {
               hideOpenWorkModelsPromo();
@@ -493,7 +493,7 @@ export function AccountStatusMenu(props: AccountStatusMenuProps) {
             </span>
           </DropdownMenuItem>
         ) : null}
-        {(connectNeedsAttention && !controlSettingsBlocked) || promoVisible ? <DropdownMenuSeparator /> : null}
+        {(connectNeedsAttention && !controlSettingsBlocked) || (promoVisible && !yoraito) ? <DropdownMenuSeparator /> : null}
 
         {props.showSettingsButton !== false ? (
           <DropdownMenuItem onClick={openSettings}>
