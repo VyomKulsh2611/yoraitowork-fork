@@ -35,6 +35,7 @@ import {
   SquarePen,
   Tag,
   Undo2,
+  Plug,
   Workflow,
   X,
 } from "lucide-react";
@@ -763,6 +764,8 @@ export type AppSidebarProps = {
   onOpenAutomations?: () => void;
   flowsActive?: boolean;
   onOpenFlows?: () => void;
+  connectorsActive?: boolean;
+  onOpenConnectors?: () => void;
   calendarActive?: boolean;
   onOpenCalendar?: () => void;
   dashboardActive?: boolean;
@@ -981,6 +984,14 @@ export function AppSidebar(props: AppSidebarProps) {
                 icon={Workflow}
                 label="Flows"
                 onSelect={props.onOpenFlows}
+              />
+            ) : null}
+            {props.onOpenConnectors ? (
+              <SidebarDestination
+                active={props.connectorsActive === true}
+                icon={Plug}
+                label="Connectors"
+                onSelect={props.onOpenConnectors}
               />
             ) : null}
             {props.onOpenCalendar ? (

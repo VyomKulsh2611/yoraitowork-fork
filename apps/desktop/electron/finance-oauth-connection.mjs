@@ -1,9 +1,11 @@
 import { shell } from "electron";
-import { runConnectorOAuth } from "./finance-oauth.mjs";
+import { oauthEnvironment, runConnectorOAuth } from "./finance-oauth.mjs";
 import { financeConnectorEnv, financeConnectorSave, financeConnectorValues } from "./finance-connectors.mjs";
 
-export async function financeConnectorOAuth(id) {
-  const environment = { ...process.env, ...(await financeConnectorEnv()) };
+// `app`: the client ID and secret typed on the Connectors page. Save needs the refresh token that this sign-in
+// produces, so the app's keys reach the sign-in directly instead of having to be saved first.
+export async function financeConnectorOAuth(id, app) {
+  const environment = oauthEnvironment(id, app, { ...process.env, ...(await financeConnectorEnv()) });
   const result = await runConnectorOAuth({ id, environment, openExternal: (url) => shell.openExternal(url) });
   const existing = await financeConnectorValues(id);
   if (id === "quickbooks") {

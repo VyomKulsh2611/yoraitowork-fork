@@ -254,7 +254,9 @@ function ArtifactPathRow({ label, path, detail, sessionId, workspaceRoot, plain 
   );
 }
 
-export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCaptureSession, simple = false, sessionId, workspaceRoot }: {
+export function FinanceFlowsPage({ onClose, onAuthor, onOpenConnectors, captureSessions = [], onCaptureSession, simple = false, sessionId, workspaceRoot }: {
+  /** Where connectors are set up. Given, the connector lists here become a link to it; not given, they stay here. */
+  onOpenConnectors?: () => void;
   /** The plain page: what needs attention, the flows to run and recent runs; technical sections sit under Advanced. */
   simple?: boolean;
   sessionId?: string | null;
@@ -740,6 +742,15 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
 
   const sourcesAndCapabilities = (
     <>
+      {onOpenConnectors ? (
+      <section className="flex flex-wrap items-center justify-between gap-3 border-y border-border py-3" data-flow-connectors-link>
+        <div>
+          <h2 className="text-sm font-medium">Connectors</h2>
+          <p className="text-xs text-muted-foreground">QuickBooks, Gusto, Tally, Business Central and the other connections, with how to set each one up, have their own page.</p>
+        </div>
+        <Button size="sm" variant="outline" onClick={onOpenConnectors}>Open Connectors</Button>
+      </section>
+      ) : (
       <section className="space-y-3" data-flow-capabilities>
         <h2 className="text-sm font-medium">Available here</h2>
         <p className="text-xs text-muted-foreground">What this computer and the configured connectors can do. Secrets are never shown.</p>
@@ -758,6 +769,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
           ))}
         </div>
       </section>
+      )}
 
       <section className="space-y-3" data-flow-sources>
         <h2 className="text-sm font-medium">Watched folders</h2>
@@ -928,7 +940,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
           ) : null}
         </details>
 
-        <details className="border-y border-border py-4" data-finance-connectors>
+        {onOpenConnectors ? null : <details className="border-y border-border py-4" data-finance-connectors>
           <summary className="cursor-pointer text-sm font-medium">Connectors and credentials</summary>
           <p className="mt-2 text-xs text-muted-foreground">Credentials are encrypted with operating-system secure storage. Secret values are never returned to this page or sent to the model.</p>
           <div className="mt-3 space-y-3">
@@ -959,7 +971,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, captureSessions = [], onCa
               );
             })}
           </div>
-        </details>
+        </details>}
 
         <section className="space-y-3" data-flow-snapshots>
           <h2 className="text-sm font-medium">Snapshots</h2>
