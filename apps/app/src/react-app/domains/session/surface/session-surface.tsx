@@ -1,4 +1,6 @@
 /** @jsxImportSource react */
+import { SaveTaskAsFlowOffer } from "@/components/chat/save-task-as-flow";
+import type { SaveTaskResult } from "@/finance/flows/save-task";
 import { openMemberApiKeyDialog } from "../../connections/member-api-key-dialog";
 import { childOrigin, rememberChildOrigin, prepareChildReturn, consumeChildReturn, registerChildDraftPersistence } from "@/lib/child-navigation";
 import { remoteSessionRouteId } from "@/lib/remote-session-route";
@@ -809,6 +811,9 @@ export type SessionSurfaceProps = {
   onOpenSubagentSession?: (sessionId: string) => void;
   /** Open a task on another computer in the main pane (`remoteSessionHelperView`); absent opens it beside the chat. */
   onOpenRemoteTask?: (threadKey: string) => void;
+  /** YoraitoWork: save the finished task as a flow (offered at the end of a finance task). */
+  onSaveTaskAsFlow?: (sessionId: string, name: string) => Promise<SaveTaskResult>;
+  onOpenFlows?: () => void;
   onReturnToParent?: () => void;
   parentSessionTitle?: string;
   sessionTitle?: string;
@@ -3969,6 +3974,16 @@ export function SessionSurface(props: SessionSurfaceProps) {
       </div>
 
       <div ref={composerShellRef} className="shrink-0 px-0 pb-2 pt-2 max-lg:pb-0">
+        {props.onSaveTaskAsFlow ? (
+          <SaveTaskAsFlowOffer
+            key={props.sessionId}
+            messages={visibleMessages}
+            busy={chatStreaming || archived}
+            sessionTitle={props.sessionTitle}
+            onSave={(name) => props.onSaveTaskAsFlow!(props.sessionId, name)}
+            onOpenFlows={props.onOpenFlows}
+          />
+        ) : null}
         <GatewayUsageApprovalNotice />
         {gatewayNotice && gatewayScope ? <GatewayUsageNotice key={`${gatewayUsage.scopeKey}:${sessionOwner}:${gatewayCloudProviderId ?? ""}`} state={gatewayNotice} status={gatewayScope.status} stale={gatewayUsage.query.isError}
           providerName={gatewayScope.providerName} canSwitchProvider={gatewayCanSwitchProvider} sessionId={props.sessionId} messageSaved={hideGatewayError || hideDirectGatewayError} /> : null}

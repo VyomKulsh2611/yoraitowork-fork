@@ -20,6 +20,7 @@ import type { ProviderListResponse } from "@opencode-ai/sdk/v2/client";
 
 import { captureAnalyticsEvent, markTaskRunStart } from "@/app/lib/analytics";
 import { isYoraitoDistribution } from "@/app/lib/distribution";
+import { saveTaskAsFlow } from "@/finance/flows/save-task";
 import { trackSessionActive, trackTaskStarted } from "@/app/lib/den-telemetry";
 import { noteActivationRunStarted } from "../domains/cloud/activation/use-activation";
 import { buildDiagnosticsBundleJson } from "@/app/lib/diagnostics-bundle";
@@ -2066,8 +2067,17 @@ export function SessionRoute() {
       },
       environmentRuntimeKey,
       onApplyEnvironmentChanges: isDesktopRuntime() ? handleApplyEnvironmentChanges : undefined,
+      // YoraitoWork: at the end of a finance task, offer to save it as a flow (the Flows page's capture, then freeze).
+      onSaveTaskAsFlow: isYoraitoDistribution()
+        ? (sessionId: string, name: string) => saveTaskAsFlow({
+          sessionId, name, capture: captureFinanceSession,
+          freeze: (flow) => desktopBridge.financeFlowFreeze(flow),
+        })
+        : undefined,
+      onOpenFlows: isYoraitoDistribution() ? () => setFinanceFlowsOpen(true) : undefined,
     };
   }, [
+    captureFinanceSession,
     client,
     modelPicker.options,
     modelPicker.compactOpen,
