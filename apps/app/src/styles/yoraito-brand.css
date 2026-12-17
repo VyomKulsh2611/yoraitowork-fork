@@ -5,6 +5,10 @@
  * not remove or rename OpenWork tokens, so every existing surface keeps
  * working and can be rolled back by removing the import.
  *
+ * Colours: the Yoraito Labs lockups v2. Ink #10192E, paper #FAF8F3, gold #D9A441. Gold as text on a light
+ * ground uses --yoraito-gold-ink (#91681D, 5:1): the lockup gold itself is about 2:1 on paper. Dark is the dark
+ * lockup: an ink ground, paper text, gold accent (7.8:1).
+ *
  * Specificity note: `:root:root` and `[data-theme="dark"][data-theme="dark"]`
  * intentionally outrank the later `:root` / `[data-theme="dark"]` blocks in
  * app/index.css without editing them.
@@ -12,22 +16,22 @@
 
 :root:root {
   /* Brand primitives */
-  --yoraito-ink: #0b1e3d;
-  --yoraito-structure: #1c2b4a;
-  --yoraito-gold: #c9a24b;
-  --yoraito-gold-light: #dfb65e;
-  --yoraito-gold-ink: #92701f;
-  --yoraito-paper: #f7f8fa;
-  --yoraito-cream: #f7f3ea;
+  --yoraito-ink: #10192E;
+  --yoraito-structure: #24304A;
+  --yoraito-gold: #D9A441;
+  --yoraito-gold-light: #E6BA67;
+  --yoraito-gold-ink: #91681D;
+  --yoraito-paper: #FAF8F3;
+  --yoraito-cream: #F5EEDF;
   --yoraito-sand: #eee6d3;
-  --yoraito-body: #5b6472;
+  --yoraito-body: #5A6274;
   --yoraito-slate-500: #93a2bc;
   --yoraito-slate-300: #c5cfdf;
   --yoraito-slate-200: #d1d9e5;
   --yoraito-slate-100: #e6e9ef;
   --yoraito-green: #2f6b4f;
   --yoraito-rust: #b24a38;
-  --yoraito-line: rgba(11, 30, 61, 0.14);
+  --yoraito-line: rgba(16, 25, 46, 0.14);
 
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, "Noto Sans", sans-serif;
@@ -40,21 +44,21 @@
   --dls-app-bg: var(--yoraito-paper);
   --dls-background: var(--yoraito-paper);
   --dls-canvas: #ffffff;
-  --dls-surface-muted: #eef1f6;
+  --dls-surface-muted: #F3EFE6;
   --dls-border: var(--yoraito-line);
   --dls-accent: var(--yoraito-ink);
   --dls-accent-hover: var(--yoraito-structure);
-  --dls-accent-fg: #ffffff;
-  --dls-accent-rgb: 11 30 61;
+  --dls-accent-fg: var(--yoraito-paper);
+  --dls-accent-rgb: 16 25 46;
   --dls-secondary-rgb: 91 100 114;
   --dls-text-primary: var(--yoraito-ink);
   --dls-text-secondary: var(--yoraito-body);
-  --dls-hover: #eef1f6;
+  --dls-hover: #F3EFE6;
   --dls-active: var(--yoraito-slate-100);
   --dls-radius: 8px;
   --dls-radius-lg: 12px;
-  --dls-shell-shadow: 0 10px 30px rgba(11, 30, 61, 0.06);
-  --dls-card-shadow: 0 8px 24px rgba(11, 30, 61, 0.05);
+  --dls-shell-shadow: 0 10px 30px rgba(16, 25, 46, 0.06);
+  --dls-card-shadow: 0 8px 24px rgba(16, 25, 46, 0.05);
 
   /* shadcn semantic tokens */
   --background: var(--yoraito-paper);
@@ -65,10 +69,10 @@
   --popover-foreground: var(--yoraito-ink);
   --popover-border: var(--yoraito-slate-200);
   --primary: var(--yoraito-ink);
-  --primary-foreground: #ffffff;
+  --primary-foreground: var(--yoraito-paper);
   --secondary: var(--yoraito-cream);
   --secondary-foreground: var(--yoraito-ink);
-  --muted: #eef1f6;
+  --muted: #F3EFE6;
   --muted-foreground: var(--yoraito-body);
   --accent: var(--yoraito-cream);
   --accent-foreground: var(--yoraito-ink);
@@ -79,8 +83,8 @@
   --ring: var(--yoraito-gold-ink);
   --radius: 0.5rem;
 
-  --chart-1: #0b1e3d;
-  --chart-2: #c9a24b;
+  --chart-1: #10192E;
+  --chart-2: #D9A441;
   --chart-3: #2f6b4f;
   --chart-4: #b24a38;
   --chart-5: #5b6472;
@@ -89,7 +93,7 @@
   --sidebar: var(--yoraito-paper);
   --sidebar-foreground: var(--yoraito-ink);
   --sidebar-primary: var(--yoraito-ink);
-  --sidebar-primary-foreground: #ffffff;
+  --sidebar-primary-foreground: var(--yoraito-paper);
   --sidebar-accent: var(--yoraito-cream);
   --sidebar-accent-foreground: var(--yoraito-ink);
   --sidebar-border: var(--yoraito-slate-200);
@@ -98,57 +102,57 @@
 
 [data-theme="dark"][data-theme="dark"],
 .dark.dark {
-  --dls-surface: #0f1726;
-  --dls-sidebar: #0b1424;
-  --dls-app-bg: #0b1424;
-  --dls-background: #0b1424;
-  --dls-canvas: #101b2e;
-  --dls-surface-muted: #16233a;
+  --dls-surface: #141E35;
+  --dls-sidebar: #10192E;
+  --dls-app-bg: #10192E;
+  --dls-background: #10192E;
+  --dls-canvas: #16213A;
+  --dls-surface-muted: #1B2742;
   --dls-border: rgba(197, 207, 223, 0.18);
   --dls-accent: var(--yoraito-gold);
   --dls-accent-hover: var(--yoraito-gold-light);
   --dls-accent-fg: var(--yoraito-ink);
-  --dls-accent-rgb: 201 162 75;
+  --dls-accent-rgb: 217 164 65;
   --dls-secondary-rgb: 168 179 199;
-  --dls-text-primary: #f4f6fa;
+  --dls-text-primary: #FAF8F3;
   --dls-text-secondary: #a8b3c7;
-  --dls-hover: #16233a;
-  --dls-active: #1c2b4a;
+  --dls-hover: #1B2742;
+  --dls-active: #24304A;
   --dls-shell-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
   --dls-card-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
 
-  --background: #0b1424;
-  --foreground: #f4f6fa;
-  --card: #101b2e;
-  --card-foreground: #f4f6fa;
-  --popover: #101b2e;
-  --popover-foreground: #f4f6fa;
+  --background: #10192E;
+  --foreground: #FAF8F3;
+  --card: #16213A;
+  --card-foreground: #FAF8F3;
+  --popover: #16213A;
+  --popover-foreground: #FAF8F3;
   --popover-border: rgba(197, 207, 223, 0.2);
   --primary: var(--yoraito-gold);
   --primary-foreground: var(--yoraito-ink);
-  --secondary: #16233a;
-  --secondary-foreground: #f4f6fa;
-  --muted: #16233a;
+  --secondary: #1B2742;
+  --secondary-foreground: #FAF8F3;
+  --muted: #1B2742;
   --muted-foreground: #a8b3c7;
-  --accent: #16233a;
-  --accent-foreground: #f4f6fa;
+  --accent: #1B2742;
+  --accent-foreground: #FAF8F3;
   --destructive: #e58373;
   --warning: var(--yoraito-gold-light);
   --border: rgba(197, 207, 223, 0.2);
   --input: rgba(197, 207, 223, 0.28);
   --ring: var(--yoraito-gold);
   --chart-1: #dfe7f4;
-  --chart-2: #c9a24b;
+  --chart-2: #D9A441;
   --chart-3: #8dc7a5;
   --chart-4: #e58373;
   --chart-5: #a8b3c7;
   --chart-6: #5b6472;
-  --sidebar: #0b1424;
-  --sidebar-foreground: #f4f6fa;
+  --sidebar: #10192E;
+  --sidebar-foreground: #FAF8F3;
   --sidebar-primary: var(--yoraito-gold);
   --sidebar-primary-foreground: var(--yoraito-ink);
-  --sidebar-accent: #16233a;
-  --sidebar-accent-foreground: #f4f6fa;
+  --sidebar-accent: #1B2742;
+  --sidebar-accent-foreground: #FAF8F3;
   --sidebar-border: rgba(197, 207, 223, 0.2);
   --sidebar-ring: var(--yoraito-gold);
 }
@@ -198,6 +202,11 @@ body {
 .yp-brand-mark__word {
   font-size: 15px;
 }
+/* The "yoraitowork" lockup (sidebar): letters in ink on light, paper on dark; the ring ink on light, gold on dark. */
+.yp-brand-mark--lockup { color: var(--yoraito-ink); --yp-lockup-ring: var(--yoraito-ink); min-width: 0; }
+.yp-brand-lockup { display: block; height: 22px; width: auto; max-width: 100%; }
+[data-theme="dark"] .yp-brand-mark--lockup,
+.dark .yp-brand-mark--lockup { color: #FAF8F3; --yp-lockup-ring: var(--yoraito-gold); }
 .yp-brand-mark--compact .yp-brand-mark__glyph {
   width: 22px;
   height: 22px;
@@ -269,12 +278,12 @@ body {
 .dark.dark {
   --yoraito-green: #8dc7a5;
   --yoraito-rust: #e58373;
-  --yoraito-gold-ink: #dfb65e;
+  --yoraito-gold-ink: #E6BA67;
   --yoraito-body: #a8b3c7;
-  --yoraito-slate-100: #1c2b4a;
+  --yoraito-slate-100: #24304A;
   --yoraito-slate-200: #2a3a5c;
-  --yoraito-cream: #1a2438;
-  --yoraito-sand: #2a2b23;
+  --yoraito-cream: #1E2A44;
+  --yoraito-sand: #2E2A1F;
 }
 
 /* ---------- Statement table (flat, hairline rows; tabular amounts) ---------- */

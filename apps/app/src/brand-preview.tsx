@@ -2,6 +2,9 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 
+// The app's styles (and the Yoraito brand layer): without them this preview renders as plain HTML.
+import "./app/index.css";
+
 import { useEffect, useState } from "react";
 
 import {
@@ -17,12 +20,12 @@ import {
 } from "./brand";
 
 const SWATCHES = [
-  ["Ink", "#0b1e3d", "var(--yoraito-ink)"],
-  ["Structure", "#1c2b4a", "var(--yoraito-structure)"],
-  ["Gold", "#c9a24b", "var(--yoraito-gold)"],
-  ["Gold ink", "#92701f", "var(--yoraito-gold-ink)"],
-  ["Paper", "#f7f8fa", "var(--yoraito-paper)"],
-  ["Cream", "#f7f3ea", "var(--yoraito-cream)"],
+  ["Ink", "#10192E", "var(--yoraito-ink)"],
+  ["Structure", "#24304A", "var(--yoraito-structure)"],
+  ["Gold", "#D9A441", "var(--yoraito-gold)"],
+  ["Gold ink", "#91681D", "var(--yoraito-gold-ink)"],
+  ["Paper", "#FAF8F3", "var(--yoraito-paper)"],
+  ["Cream", "#F5EEDF", "var(--yoraito-cream)"],
   ["Green", "#2f6b4f", "var(--yoraito-green)"],
   ["Rust", "#b24a38", "var(--yoraito-rust)"],
 ] as const;
@@ -61,7 +64,7 @@ export function BrandPreview({ scenario = createBrandScenario() }: { scenario?: 
     >
       <div className="mx-auto max-w-5xl">
         <header className="flex flex-wrap items-center justify-between gap-4">
-          <BrandMark />
+          <BrandMark lockup />
           <div className="flex items-center gap-2">
             <p className="mr-2 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--dls-text-secondary)]">
               Brand system · v1 · {scenario.date}

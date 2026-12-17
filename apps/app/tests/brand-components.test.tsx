@@ -57,6 +57,26 @@ describe("brand components", () => {
     expect(html).toContain("yp-brand-mark");
   });
 
+  test("brand mark glyph is the Yoraito Labs mark: a ring, an inner arc and a check", () => {
+    const html = renderToStaticMarkup(<BrandMark />);
+    expect(html).toContain('viewBox="0 0 100 100"');
+    expect(html).toContain('r="38.5"');
+    expect(html).toContain("M33.5,50.3 L45.3,62 L70.4,36.9");
+  });
+
+  test("with lockup, the yoraitowork lockup shows and the name stays for screen readers", () => {
+    const html = renderToStaticMarkup(<BrandMark lockup wordmark="Yoraito" />);
+    expect(html).toContain('data-testid="yoraito-lockup"');
+    expect(html).toContain("yp-brand-mark--lockup");
+    expect(html).toContain('<span class="sr-only">Yoraito</span>');
+    expect(html).toContain('aria-label="Yoraito"');
+    // The gold "o" of the lockup, and the ring that follows the theme.
+    expect(html).toContain("var(--yoraito-gold, #D9A441)");
+    expect(html).toContain("var(--yp-lockup-ring, currentColor)");
+    // Compact still shows the glyph only.
+    expect(renderToStaticMarkup(<BrandMark lockup compact />)).not.toContain("yoraito-lockup");
+  });
+
   test("brand mark can carry an organisation wordmark", () => {
     const html = renderToStaticMarkup(<BrandMark wordmark="Acme Finance" />);
     expect(html).toContain("Acme Finance");

@@ -2,6 +2,9 @@
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 
+// The app's styles (and the Yoraito brand layer): without them this preview renders as plain HTML.
+import "./app/index.css";
+
 import { BrandMark, EvidenceChip, StatusPill } from "./brand";
 import { probeLocalModel } from "./finance/local-model";
 import {
