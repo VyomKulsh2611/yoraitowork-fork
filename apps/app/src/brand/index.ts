@@ -1,4 +1,5 @@
 export { BrandMark, type BrandMarkProps } from "./BrandMark";
+export { YoraitoLockup } from "./YoraitoLockup";
 export { EvidenceChip, type EvidenceChipProps } from "./EvidenceChip";
 export { Money, type MoneyProps } from "./Money";
 export { formatMoney, type MoneyFormatOptions } from "./format-money";

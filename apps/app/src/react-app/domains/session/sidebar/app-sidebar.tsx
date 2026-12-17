@@ -55,7 +55,8 @@ import {
   isWindowsPlatform,
 } from "../../../../app/utils";
 import { t } from "../../../../i18n";
-import { useBrandAppName, useBrandLogoUrl } from "../../cloud/brand-theme";
+import { defaultBrandAppName, useBrandAppName, useBrandLogoUrl } from "../../cloud/brand-theme";
+import { isYoraitoDistribution } from "@/app/lib/distribution";
 import { BrandMark } from "../../../../brand";
 import { canCreateWorkspaces } from "../../../../app/lib/workspace-creation-policy";
 
@@ -925,7 +926,8 @@ export function AppSidebar(props: AppSidebarProps) {
           </div>
         ) : (
           <div data-sidebar-brand className="flex h-11 min-w-0 flex-1 items-center gap-1.5 pl-4 pr-1">
-            <BrandMark wordmark={brandAppName} className="min-w-0" />
+            {/* The lockup only under the YoraitoWork name: a renamed (white-label) app keeps its own name. */}
+            <BrandMark wordmark={brandAppName} lockup={brandAppName === defaultBrandAppName(true) && isYoraitoDistribution()} className="min-w-0" />
           </div>
         )}
         {open || isMobile ? <SidebarActions onOpenSessionSearch={props.onOpenSessionSearch} /> : null}
