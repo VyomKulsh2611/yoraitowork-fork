@@ -3,12 +3,12 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { app, safeStorage } from "electron";
 import { financeClientEnv } from "./finance-client-context.mjs";
-import { CONNECTOR_IDS, REQUIRED, SECRETS, validate, envFor } from "./finance-connector-fields.mjs";
+import { CONNECTOR_IDS, SECRETS, missingRequired, validate, envFor } from "./finance-connector-fields.mjs";
 export { CONNECTOR_IDS };
 function status(store) {
   return CONNECTOR_IDS.map((id) => {
     const saved = store[id] ?? {};
-    return { id, configured: REQUIRED[id].every((key) => saved[key] !== undefined && saved[key] !== ""), values: Object.fromEntries(Object.entries(saved).filter(([key]) => !SECRETS[id].includes(key))), secrets: Object.fromEntries(SECRETS[id].map((key) => [key, Boolean(saved[key])])) };
+    return { id, configured: !missingRequired(id, saved), values: Object.fromEntries(Object.entries(saved).filter(([key]) => !SECRETS[id].includes(key))), secrets: Object.fromEntries(SECRETS[id].map((key) => [key, Boolean(saved[key])])) };
   });
 }
 async function filePath(override) {

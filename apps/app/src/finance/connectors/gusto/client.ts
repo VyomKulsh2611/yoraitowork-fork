@@ -12,6 +12,8 @@ export type GustoConfig = {
   clientSecret: string;
   refreshToken: string;
   companyId: string;
+  hosted?: boolean;
+  authServiceUrl?: string;
   apiBaseUrl?: string;
   tokenUrl?: string;
   timeoutMs?: number;
@@ -31,11 +33,16 @@ export function gustoConfigFromEnv(environment: Record<string, string | undefine
   const clientSecret = environment.YORAITO_GUSTO_CLIENT_SECRET?.trim();
   const refreshToken = environment.YORAITO_GUSTO_REFRESH_TOKEN?.trim();
   const companyId = environment.YORAITO_GUSTO_COMPANY_ID?.trim();
-  if (!clientId || !clientSecret || !refreshToken || !companyId) {
-    throw new GustoError("auth", "Gusto is not configured. Set the Gusto client ID, client secret, refresh token, and company ID.");
+  const hosted = environment.YORAITO_GUSTO_HOSTED === "true";
+  const authServiceUrl = environment.YORAITO_AUTH_SERVICE_URL?.trim().replace(/\/$/, "");
+  if (!refreshToken || !companyId || (!hosted && (!clientId || !clientSecret)) || (hosted && !authServiceUrl)) {
+    throw new GustoError("auth", hosted
+      ? "Gusto is not configured. Connect Gusto in Connectors, or set YORAITO_AUTH_SERVICE_URL, the Gusto refresh token, and company ID."
+      : "Gusto is not configured. Set the Gusto client ID, client secret, refresh token, and company ID.");
   }
   return {
-    clientId, clientSecret, refreshToken, companyId,
+    clientId: clientId ?? "", clientSecret: clientSecret ?? "", refreshToken, companyId,
+    hosted, authServiceUrl,
     apiBaseUrl: environment.YORAITO_GUSTO_API_BASE_URL?.trim(),
     tokenUrl: environment.YORAITO_GUSTO_TOKEN_URL?.trim(),
   };
@@ -72,8 +79,9 @@ export function createGustoClient(config: GustoConfig, fetchImpl: FetchLike = fe
 
   const accessToken = async () => {
     if (token && token.expiresAt > Date.now() + 60_000) return token.accessToken;
-    const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: config.refreshToken, client_id: config.clientId, client_secret: config.clientSecret });
-    const response = await request(tokenUrl, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body });
+    const response = config.hosted
+      ? await request(`${config.authServiceUrl}/refresh/gusto`, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ refresh_token: config.refreshToken }) })
+      : await request(tokenUrl, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" }, body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: config.refreshToken, client_id: config.clientId, client_secret: config.clientSecret }) });
     const parsed = await response.json().catch(() => null) as { access_token?: string; expires_in?: number } | null;
     if (!parsed?.access_token) throw new GustoError("bad_response", "Gusto token response had no access token.");
     token = { accessToken: parsed.access_token, expiresAt: Date.now() + (parsed.expires_in ?? 3600) * 1000 };

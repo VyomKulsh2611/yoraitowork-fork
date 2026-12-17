@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { connectorEnv, connectorStatus, validateConnectorConfig } from "../src/finance/connectors/credentials";
+import { connectorConfiguredFromEnv, connectorEnv, connectorStatus, validateConnectorConfig } from "../src/finance/connectors/credentials";
 import { financeTools } from "../src/finance/tools";
 // @ts-expect-error — plain ESM test helper.
 import { startFakeConnectors } from "../test-support/fake-connectors.mjs";
@@ -46,6 +46,14 @@ describe("connector credentials", () => {
     expect(status.values.refreshToken).toBeUndefined();
     expect(connectorEnv(store)).toMatchObject({ YORAITO_QB_CLIENT_ID: "id", YORAITO_QB_CLIENT_SECRET: "secret", YORAITO_QB_SANDBOX: "true" });
     expect(() => validateConnectorConfig("gusto", { companyId: "c" })).toThrow("Client ID");
+    // Hosted (Yoraito's app) keeps only the refresh token and provider identifiers; no client secret is stored.
+    const hosted = validateConnectorConfig("google", { hosted: true, refreshToken: "hosted-refresh" });
+    expect(hosted).toEqual({ hosted: true, refreshToken: "hosted-refresh" });
+    const hostedStore = { google: hosted };
+    expect(connectorStatus(hostedStore).find((item) => item.id === "google")?.configured).toBe(true);
+    expect(connectorEnv(hostedStore, {})).toMatchObject({ YORAITO_GOOGLE_HOSTED: "true", YORAITO_AUTH_SERVICE_URL: "https://auth.yoraito.ai", YORAITO_GOOGLE_REFRESH_TOKEN: "hosted-refresh" });
+    expect(connectorConfiguredFromEnv("google", { YORAITO_GOOGLE_HOSTED: "true", YORAITO_GOOGLE_REFRESH_TOKEN: "r" })).toBe(true);
+    expect(connectorConfiguredFromEnv("google", { YORAITO_GOOGLE_REFRESH_TOKEN: "r" })).toBe(false);
   });
 });
 

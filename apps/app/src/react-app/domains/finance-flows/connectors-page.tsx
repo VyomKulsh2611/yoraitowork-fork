@@ -120,6 +120,45 @@ export function ConnectorsPage({ onOpenFlows }: { onOpenFlows?: () => void }) {
             const setup = connectorSetup[definition.id];
             const draft = drafts[definition.id] ?? {};
             const result = health[definition.id];
+            const primaryFields = definition.fields.filter((field) => !field.advanced);
+            const advancedFields = definition.fields.filter((field) => field.advanced);
+            const renderField = (field: ConnectorDefinition["fields"][number]) => {
+              const id = `connector-${definition.id}-${field.key}`;
+              const saved = status?.values[field.key];
+              const secretSaved = status?.secrets[field.key];
+              if (field.kind === "boolean") {
+                return (
+                  <label key={field.key} htmlFor={id} className="flex items-center gap-2 text-xs">
+                    <input id={id} type="checkbox" checked={Boolean(draft[field.key] ?? saved)} onChange={(event) => setField(definition.id, field.key, event.target.checked)} />
+                    {field.label}
+                  </label>
+                );
+              }
+              if (field.kind === "select") {
+                return (
+                  <label key={field.key} htmlFor={id} className="space-y-1 text-xs">
+                    <span className="text-muted-foreground">{field.label}</span>
+                    <select id={id} className="h-8 w-full rounded border border-border bg-background px-2 text-xs" value={String(draft[field.key] ?? saved ?? field.options?.[0] ?? "")} onChange={(event) => setField(definition.id, field.key, event.target.value)}>
+                      {field.options?.map((option) => <option key={option} value={option}>{option}</option>)}
+                    </select>
+                  </label>
+                );
+              }
+              return (
+                <label key={field.key} htmlFor={id} className="space-y-1 text-xs">
+                  <span className="text-muted-foreground">{field.label}{field.required ? "" : " (optional)"}</span>
+                  <input
+                    id={id}
+                    className="h-8 w-full rounded border border-border bg-background px-2 font-mono text-[11px]"
+                    type={field.kind === "secret" ? "password" : "text"}
+                    autoComplete="off"
+                    value={String(draft[field.key] ?? (field.kind === "secret" ? "" : saved ?? ""))}
+                    placeholder={field.kind === "secret" && secretSaved ? "Saved. Type to replace it" : field.placeholder ?? ""}
+                    onChange={(event) => setField(definition.id, field.key, event.target.value)}
+                  />
+                </label>
+              );
+            };
             return (
               <details key={definition.id} className="group py-3" data-connector={definition.id}>
                 <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2">
@@ -145,44 +184,16 @@ export function ConnectorsPage({ onOpenFlows }: { onOpenFlows?: () => void }) {
                     {setup.alternative ? <p className="text-xs text-muted-foreground">{setup.alternative}</p> : null}
                   </div>
                   <div className="grid gap-3 md:grid-cols-2">
-                    {definition.fields.map((field) => {
-                      const id = `connector-${definition.id}-${field.key}`;
-                      const saved = status?.values[field.key];
-                      const secretSaved = status?.secrets[field.key];
-                      if (field.kind === "boolean") {
-                        return (
-                          <label key={field.key} htmlFor={id} className="flex items-center gap-2 text-xs">
-                            <input id={id} type="checkbox" checked={Boolean(draft[field.key] ?? saved)} onChange={(event) => setField(definition.id, field.key, event.target.checked)} />
-                            {field.label}
-                          </label>
-                        );
-                      }
-                      if (field.kind === "select") {
-                        return (
-                          <label key={field.key} htmlFor={id} className="space-y-1 text-xs">
-                            <span className="text-muted-foreground">{field.label}</span>
-                            <select id={id} className="h-8 w-full rounded border border-border bg-background px-2 text-xs" value={String(draft[field.key] ?? saved ?? field.options?.[0] ?? "")} onChange={(event) => setField(definition.id, field.key, event.target.value)}>
-                              {field.options?.map((option) => <option key={option} value={option}>{option}</option>)}
-                            </select>
-                          </label>
-                        );
-                      }
-                      return (
-                        <label key={field.key} htmlFor={id} className="space-y-1 text-xs">
-                          <span className="text-muted-foreground">{field.label}{field.required ? "" : " (optional)"}</span>
-                          <input
-                            id={id}
-                            className="h-8 w-full rounded border border-border bg-background px-2 font-mono text-[11px]"
-                            type={field.kind === "secret" ? "password" : "text"}
-                            autoComplete="off"
-                            value={String(draft[field.key] ?? (field.kind === "secret" ? "" : saved ?? ""))}
-                            placeholder={field.kind === "secret" && secretSaved ? "Saved. Type to replace it" : field.placeholder ?? ""}
-                            onChange={(event) => setField(definition.id, field.key, event.target.value)}
-                          />
-                        </label>
-                      );
-                    })}
+                    {primaryFields.map(renderField)}
                   </div>
+                  {advancedFields.length > 0 ? (
+                    <details className="rounded border border-border px-3 py-2">
+                      <summary className="cursor-pointer text-xs text-muted-foreground">Use your own app keys (optional)</summary>
+                      <div className="mt-3 grid gap-3 md:grid-cols-2">
+                        {advancedFields.map(renderField)}
+                      </div>
+                    </details>
+                  ) : null}
                   <div className="flex flex-wrap items-center gap-2">
                     {setup.browserSignIn ? <Button size="sm" disabled={Boolean(busy)} onClick={() => void connect(definition)}>Connect with browser</Button> : null}
                     <Button size="sm" variant={setup.browserSignIn ? "outline" : "default"} disabled={Boolean(busy)} onClick={() => void save(definition)}>Save</Button>

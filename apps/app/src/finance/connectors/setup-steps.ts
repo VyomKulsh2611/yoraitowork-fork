@@ -18,22 +18,21 @@ export const connectorSetup: Record<ConnectorId, ConnectorSetup> = {
   quickbooks: {
     summary: "Company data from QuickBooks Online, and journals posted back after approval.",
     steps: [
-      "Get your firm's QuickBooks app keys: in the Intuit Developer portal open the app, then Keys and credentials, and copy the Client ID and Client secret. Your administrator may already have them.",
-      "Type the Client ID and Client secret below.",
-      "Choose Connect with browser, sign in to QuickBooks and pick the company. YoraitoWork fills in the company's Realm ID and keeps the sign-in.",
+      "Choose Connect with browser and sign in to QuickBooks. Yoraito's app is used, so your firm does not need to create Intuit developer keys.",
+      "Pick the company to connect. YoraitoWork fills in the Realm ID and keeps the sign-in on this computer.",
       "Choose Check. It shows how long QuickBooks took to answer.",
     ],
-    alternative: "For a QuickBooks test company, tick Sandbox before you connect.",
+    alternative: "Use your own Intuit app instead? Open Use your own app keys and enter the Client ID and Client secret. For a test company, tick Sandbox before connecting.",
     browserSignIn: true,
   },
   gusto: {
     summary: "Employees, payrolls and payroll detail from Gusto.",
     steps: [
-      "Get your firm's Gusto app keys from the Gusto developer portal: the Client ID and Client secret.",
-      "Type them below, with the Gusto company's ID.",
-      "Choose Connect with browser and sign in to Gusto as someone who can see payroll.",
+      "Choose Connect with browser and sign in to Gusto as someone who can see payroll. Yoraito's app is used, so your firm does not need Gusto developer keys.",
+      "Type the Gusto company ID below (it is in Gusto's company settings).",
       "Choose Check.",
     ],
+    alternative: "Use your own Gusto app instead? Open Use your own app keys and enter the Client ID and Client secret.",
     browserSignIn: true,
   },
   plaid: {
@@ -81,21 +80,21 @@ export const connectorSetup: Record<ConnectorId, ConnectorSetup> = {
   google: {
     summary: "Gmail and Google Drive of the person who signs in, read only.",
     steps: [
-      "Get your firm's Google app keys (an OAuth client in Google Cloud): the Client ID and Client secret.",
-      "Type them below.",
-      "Choose Connect with browser, sign in with the Google account to read, and allow read-only Gmail and Drive.",
+      "Choose Connect with browser and sign in with the Google account to read. Yoraito's app is used, so your firm does not need a Google Cloud project or OAuth client.",
+      "Allow read-only Gmail and Drive. The sign-in is kept on this computer.",
       "Choose Check.",
     ],
+    alternative: "Use your own Google OAuth client instead? Open Use your own app keys and enter the Client ID and Client secret.",
     browserSignIn: true,
   },
   microsoft: {
     summary: "Outlook mail and OneDrive or SharePoint files of the person who signs in, read only.",
     steps: [
-      "Get your firm's Microsoft app keys (an app registration in Microsoft Entra): the Client ID, a Client secret and the tenant ID.",
-      "Type them below. Leave the tenant as common if your administrator did not give one.",
-      "Choose Connect with browser and sign in with the Microsoft account to read.",
+      "Choose Connect with browser and sign in with the Microsoft account to read. Yoraito's app is used, so your firm does not need an Entra app registration.",
+      "If your Microsoft 365 tenant blocks user consent, ask your administrator to approve the Yoraito app once.",
       "Choose Check.",
     ],
+    alternative: "Use your own Entra app instead? Open Use your own app keys and enter the tenant, Client ID and Client secret.",
     browserSignIn: true,
   },
 };

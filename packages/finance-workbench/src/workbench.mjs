@@ -6,7 +6,7 @@ import { createClientRegistry } from "./clients.mjs";
 import { connectorStatus, envFor, validate } from "./connector-fields.mjs";
 import { duckdbRuntimeEnv } from "./duckdb-runtime.mjs";
 import { startFlowScheduler } from "./flow-scheduler.mjs";
-import { authorizationUrl, createPkce, exchangeAuthorizationCode, oauthConfigFromEnv, runConnectorOAuth } from "./oauth.mjs";
+import { DEFAULT_AUTH_SERVICE_URL, authorizationUrl, createPkce, exchangeAuthorizationCode, oauthConfigFromEnv, runConnectorOAuth, runHostedConnectorOAuth } from "./oauth.mjs";
 import { startSourceWatcher } from "./source-watcher.mjs";
 import { applyTokenHandoff, createTokenHandoff } from "./token-handoff.mjs";
 
@@ -443,10 +443,19 @@ export function createFinanceWorkbench(host) {
     return call("finance_flow_run_stored", { id, inputs }, clientId);
   }
 
-  async function financeConnectorOAuth(id, openExternal = host.openExternal) {
+  async function financeConnectorOAuth(id, openExternal = host.openExternal, app) {
     if (typeof openExternal !== "function") throw new Error("Connecting with a sign-in page is not available here.");
     const environment = { ...env0, ...envFor(await loadConnectors()) };
-    return saveConnectorOAuth(id, await runConnectorOAuth({ id, environment, openExternal }));
+    const prefix = id === "quickbooks" ? "QB" : String(id).toUpperCase();
+    const hasByo = Boolean(environment[`YORAITO_${prefix}_CLIENT_ID`] || environment[`YORAITO_${prefix}_CLIENT_SECRET`] || app?.clientId || app?.clientSecret);
+    if (hasByo) return saveConnectorOAuth(id, await runConnectorOAuth({ id, environment: app ? { ...environment, ...(app.clientId ? { [`YORAITO_${prefix}_CLIENT_ID`]: app.clientId } : {}), ...(app.clientSecret ? { [`YORAITO_${prefix}_CLIENT_SECRET`]: app.clientSecret } : {}) } : environment, openExternal }));
+    return saveConnectorOAuth(id, await runHostedConnectorOAuth({
+      id,
+      authServiceUrl: environment.YORAITO_AUTH_SERVICE_URL || DEFAULT_AUTH_SERVICE_URL,
+      environment,
+      openExternal,
+      fetchImpl: host.fetch ?? fetch,
+    }));
   }
 
   /**
@@ -484,12 +493,28 @@ export function createFinanceWorkbench(host) {
       if (!realmId) throw new Error("QuickBooks did not return a realm ID.");
       existing.realmId = realmId;
     }
+    if (id === "gusto" && result.tokens.raw?.company_id && !existing.companyId) existing.companyId = String(result.tokens.raw.company_id);
+    const scope = result.tokens.scope || result.config.scope;
+    if (result.config.hosted) {
+      const next = {
+        ...existing,
+        hosted: true,
+        refreshToken: result.tokens.refreshToken || existing.refreshToken,
+        ...(scope ? { scope } : {}),
+      };
+      delete next.clientId;
+      delete next.clientSecret;
+      await financeConnectorDelete(id);
+      const saved = await financeConnectorSave(id, next);
+      return { ok: true, connector: saved.connector };
+    }
     const saved = await financeConnectorSave(id, {
       ...existing,
+      hosted: false,
       clientId: result.config.clientId,
       clientSecret: result.config.clientSecret,
       refreshToken: result.tokens.refreshToken || existing.refreshToken,
-      ...(result.tokens.scope || result.config.scope ? { scope: result.tokens.scope || result.config.scope } : {}),
+      ...(scope ? { scope } : {}),
     });
     return { ok: true, connector: saved.connector };
   }

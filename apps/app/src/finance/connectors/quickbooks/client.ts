@@ -16,6 +16,8 @@ export type QuickBooksConfig = {
   clientSecret: string;
   refreshToken: string;
   realmId: string;
+  hosted?: boolean;
+  authServiceUrl?: string;
   sandbox?: boolean;
   /** Test/self-host override; production uses Intuit. */
   apiBaseUrl?: string;
@@ -97,20 +99,26 @@ export function quickBooksConfigFromEnv(
   env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
 ): QuickBooksConfig {
   const prefix = connection.envPrefix ?? "YORAITO_QB";
-  const clientId = env[`${prefix}_CLIENT_ID`];
-  const clientSecret = env[`${prefix}_CLIENT_SECRET`];
-  const refreshToken = env[`${prefix}_REFRESH_TOKEN`];
-  if (!clientId || !clientSecret || !refreshToken) {
+  const clientId = env[`${prefix}_CLIENT_ID`]?.trim();
+  const clientSecret = env[`${prefix}_CLIENT_SECRET`]?.trim();
+  const refreshToken = env[`${prefix}_REFRESH_TOKEN`]?.trim();
+  const hosted = env[`${prefix}_HOSTED`] === "true";
+  const authServiceUrl = env.YORAITO_AUTH_SERVICE_URL?.trim().replace(/\/$/, "");
+  if (!refreshToken || (!hosted && (!clientId || !clientSecret)) || (hosted && !authServiceUrl)) {
     throw new QuickBooksError(
       "auth",
-      `QuickBooks is not configured. Set ${prefix}_CLIENT_ID, ${prefix}_CLIENT_SECRET, and ${prefix}_REFRESH_TOKEN.`,
+      hosted
+        ? `QuickBooks is not configured. Connect QuickBooks in Connectors, or set YORAITO_AUTH_SERVICE_URL and ${prefix}_REFRESH_TOKEN.`
+        : `QuickBooks is not configured. Set ${prefix}_CLIENT_ID, ${prefix}_CLIENT_SECRET, and ${prefix}_REFRESH_TOKEN.`,
     );
   }
   return {
-    clientId,
-    clientSecret,
+    clientId: clientId ?? "",
+    clientSecret: clientSecret ?? "",
     refreshToken,
     realmId: connection.realmId,
+    hosted,
+    authServiceUrl,
     sandbox: connection.sandbox,
     apiBaseUrl: connection.apiBaseUrl,
     oauthBaseUrl: connection.oauthBaseUrl,
@@ -226,15 +234,21 @@ export function createQuickBooksClient(
       grant_type: "refresh_token",
       refresh_token: session.refreshToken,
     });
-    const response = await withTimeout(oauthBase, {
-      method: "POST",
-      headers: {
-        Authorization: basicAuth(config.clientId, config.clientSecret),
-        "Content-Type": "application/x-www-form-urlencoded",
-        Accept: "application/json",
-      },
-      body,
-    });
+    const response = config.hosted
+      ? await withTimeout(`${config.authServiceUrl}/qbo/refresh`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ refresh_token: session.refreshToken }),
+        })
+      : await withTimeout(oauthBase, {
+          method: "POST",
+          headers: {
+            Authorization: basicAuth(config.clientId, config.clientSecret),
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "application/json",
+          },
+          body,
+        });
     if (!response.ok) {
       // Intuit answers 400 invalid_grant when the refresh token is no longer the current one, and 401 when the app's keys are wrong.
       const reconnect = response.status === 400 || response.status === 401

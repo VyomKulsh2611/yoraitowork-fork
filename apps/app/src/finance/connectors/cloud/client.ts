@@ -26,6 +26,8 @@ type CloudConfig = {
   clientId: string;
   clientSecret: string;
   refreshToken: string;
+  hosted?: boolean;
+  authServiceUrl?: string;
   tenantId?: string;
   tokenUrl: string;
   apiBase: string;
@@ -42,14 +44,20 @@ export function cloudConfigFromEnv(connection: CloudConnection, environment = pr
   const clientId = environment[`${prefix}_CLIENT_ID`]?.trim();
   const clientSecret = environment[`${prefix}_CLIENT_SECRET`]?.trim();
   const refreshToken = environment[`${prefix}_REFRESH_TOKEN`]?.trim();
-  if (!clientId || !clientSecret || !refreshToken) {
-    throw new CloudError("auth", `${provider} is not configured. Set ${prefix}_CLIENT_ID, ${prefix}_CLIENT_SECRET, and ${prefix}_REFRESH_TOKEN.`);
+  const hosted = environment[`${prefix}_HOSTED`] === "true";
+  const authServiceUrl = environment.YORAITO_AUTH_SERVICE_URL?.trim().replace(/\/$/, "");
+  if (!refreshToken || (!hosted && (!clientId || !clientSecret)) || (hosted && !authServiceUrl)) {
+    throw new CloudError("auth", hosted
+      ? `${provider} is not configured. Connect ${provider} in Connectors, or set YORAITO_AUTH_SERVICE_URL and ${prefix}_REFRESH_TOKEN.`
+      : `${provider} is not configured. Set ${prefix}_CLIENT_ID, ${prefix}_CLIENT_SECRET, and ${prefix}_REFRESH_TOKEN.`);
   }
   if (provider === "google") {
     return {
-      clientId,
-      clientSecret,
+      clientId: clientId ?? "",
+      clientSecret: clientSecret ?? "",
       refreshToken,
+      hosted,
+      authServiceUrl,
       tokenUrl: environment.YORAITO_GOOGLE_TOKEN_URL?.trim() || "https://oauth2.googleapis.com/token",
       apiBase: environment.YORAITO_GOOGLE_API_BASE?.trim() || "https://www.googleapis.com",
       scope: environment.YORAITO_GOOGLE_SCOPE?.trim() || "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/drive.readonly",
@@ -57,9 +65,11 @@ export function cloudConfigFromEnv(connection: CloudConnection, environment = pr
   }
   const tenantId = environment.YORAITO_MICROSOFT_TENANT_ID?.trim() || "common";
   return {
-    clientId,
-    clientSecret,
+    clientId: clientId ?? "",
+    clientSecret: clientSecret ?? "",
     refreshToken,
+    hosted,
+    authServiceUrl,
     tenantId,
     tokenUrl: environment.YORAITO_MICROSOFT_TOKEN_URL?.trim() || `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/token`,
     apiBase: environment.YORAITO_MICROSOFT_API_BASE?.trim() || "https://graph.microsoft.com",
@@ -192,18 +202,23 @@ export function createCloudClient(connection: CloudConnection, fetchImpl: FetchL
 
   const refresh = async (): Promise<string> => {
     if (token && token.expiresAt > Date.now() + 60_000) return token.accessToken;
-    const body = new URLSearchParams({
-      client_id: config.clientId,
-      client_secret: config.clientSecret,
-      refresh_token: config.refreshToken,
-      grant_type: "refresh_token",
-      ...(config.scope ? { scope: config.scope } : {}),
-    });
-    const response = await fetchWithTimeout(config.tokenUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-      body,
-    });
+    const response = config.hosted
+      ? await fetchWithTimeout(`${config.authServiceUrl}/refresh/${connection.provider}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ refresh_token: config.refreshToken }),
+        })
+      : await fetchWithTimeout(config.tokenUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+          body: new URLSearchParams({
+            client_id: config.clientId,
+            client_secret: config.clientSecret,
+            refresh_token: config.refreshToken,
+            grant_type: "refresh_token",
+            ...(config.scope ? { scope: config.scope } : {}),
+          }),
+        });
     if (!response.ok) throw new CloudError(failureForStatus(response.status), `Token refresh failed with HTTP ${response.status}.`, response.status);
     const parsed = await response.json() as { access_token?: string; expires_in?: number };
     if (!parsed.access_token) throw new CloudError("bad_response", "Token response had no access token.");
