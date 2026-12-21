@@ -30,6 +30,7 @@ import {
 import { consumePendingChatSeed, pendingChatSeedEvent } from "./pending-chat-seed";
 import { hideEmptyHeroIntroduction } from "./empty-hero-introduction";
 import { withFinanceToolRule } from "@/lib/finance-prompt-rules";
+import { JOURNAL_SUGGESTION_TITLE } from "./journal-suggestion";
 
 type HeroSuggestion = {
   title: string;
@@ -37,7 +38,7 @@ type HeroSuggestion = {
   prompt: string;
 };
 
-export const JOURNAL_SUGGESTION_TITLE = "Prepare a journal";
+export { JOURNAL_SUGGESTION_TITLE };
 
 /** What plain OpenWork shows. */
 const BASE_SUGGESTIONS: HeroSuggestion[] = [
