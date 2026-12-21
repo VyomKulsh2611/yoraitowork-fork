@@ -149,7 +149,7 @@ describe("journal section", () => {
 describe("home screen journal card", () => {
   test("in the Yoraito build the card opens the form instead of filling a chat prompt", async () => {
     (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = { meta: { distribution: { flavor: "yoraito" } }, invokeDesktop: async () => null };
-    const { JOURNAL_SUGGESTION_TITLE } = await import("../src/react-app/domains/session/chat/session-empty-hero");
+    const { JOURNAL_SUGGESTION_TITLE } = await import("../src/react-app/domains/session/chat/journal-suggestion");
     expect(JOURNAL_SUGGESTION_TITLE).toBe("Prepare a journal");
     const { readDesktopDistributionInfo } = await import("../src/app/lib/desktop");
     expect(readDesktopDistributionInfo().flavor).toBe("yoraito");
