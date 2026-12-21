@@ -1,4 +1,4 @@
-import { SMALL_MODEL_DISABLED_BUILTIN_TOOLS, smallModelProfileEnabled } from "./yoraito-small-model-profile.js";
+import { SMALL_MODEL_DISABLED_TOOLS, smallModelProfileEnabled } from "./yoraito-small-model-profile.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -92,7 +92,7 @@ export function yoraitoEngineRules(env: Env = process.env): YoraitoEngineRule[] 
     // engine's config still offered bash, edit and websearch, and qwen2.5:3b answered a working-capital request
     // with a web search instead of the finance tools. Deny them here, last, so they win over the web "ask".
     ...(smallModelProfileEnabled(env)
-      ? SMALL_MODEL_DISABLED_BUILTIN_TOOLS.map((action) => ({ action, resource: "*", effect: "deny" as const }))
+      ? SMALL_MODEL_DISABLED_TOOLS.map((action) => ({ action, resource: "*", effect: "deny" as const }))
       : []),
   ];
 }

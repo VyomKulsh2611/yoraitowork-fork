@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { renderOpencodeV2Config } from "../src/managed-opencode-v2";
 import { YORAITO_CLOUD_TOOL_NAMES, YORAITO_WEB_TOOL_NAMES, yoraitoEngineConfigContent, yoraitoEngineRules } from "../src/yoraito-local-only";
-import { SMALL_MODEL_DISABLED_BUILTIN_TOOLS } from "../src/yoraito-small-model-profile";
+import { SMALL_MODEL_DISABLED_APP_TOOLS, SMALL_MODEL_DISABLED_BUILTIN_TOOLS } from "../src/yoraito-small-model-profile";
 
 type Rule = { action: string; resource: string; effect: string };
 const saved = process.env.OPENWORK_DESKTOP_DISTRIBUTION;
@@ -97,6 +97,15 @@ describe("the small-model profile in the v2 engine's config", () => {
       expect(rules.filter((rule) => rule.action === name).at(-1)?.effect).toBe("deny");
     }
     // finance tools come from the MCP server and are not named, so they stay on
+    expect(rules.some((rule) => rule.action.startsWith("yoraito-finance"))).toBe(false);
+  });
+
+  test("with the profile on, OpenWork's app and browser tools are denied too, so the model sees only the finance tools", () => {
+    process.env.YORAITO_SMALL_MODEL_PROFILE = "1";
+    const rules = render("yoraito").permissions ?? [];
+    for (const name of SMALL_MODEL_DISABLED_APP_TOOLS) {
+      expect(rules.filter((rule) => rule.action === name).at(-1)?.effect).toBe("deny");
+    }
     expect(rules.some((rule) => rule.action.startsWith("yoraito-finance"))).toBe(false);
   });
 

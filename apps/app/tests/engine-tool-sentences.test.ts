@@ -33,3 +33,11 @@ test("the native skill tool names the skill a person would recognize", () => {
   expect(skillDisplayName({ name: "release" })).toBe("release")
   expect(skillDisplayName(undefined)).toBe("")
 })
+
+test("a failed step named after a thing reads 'Couldn't use …', a verb keeps its own wording", () => {
+  const failed = (toolName: string) => getCapabilityCallSentence(call(toolName, {})).failure
+  // A small model called finance tools by a made-up dotted name; the card read "Couldn't bank accounts".
+  expect(failed("yoraito-finance.finance_bank_accounts")).toStartWith("Couldn't use bank accounts")
+  expect(failed("some-server_list_files")).toStartWith("Couldn't list files")
+  expect(failed("yoraito-finance.decision_list")).toStartWith("Couldn't list")
+})

@@ -112,7 +112,11 @@ function normalizeAction(action: string, serviceSlug: string): string {
 
 /** "list_files" → "list files", for "Couldn't list files". */
 function baseVerbPhrase(action: string): string {
-  return humanize(action).toLowerCase()
+  const phrase = humanize(action).toLowerCase()
+  // An action named after a thing ("bank_accounts") rather than a verb reads "Couldn't use bank accounts", as its other
+  // tenses read "Using/Used bank accounts", not "Couldn't bank accounts".
+  const first = phrase.split(" ")[0]
+  return first && !PRESENT_TENSE[first] ? `use ${phrase}` : phrase
 }
 
 function humanize(slug: string): string {
