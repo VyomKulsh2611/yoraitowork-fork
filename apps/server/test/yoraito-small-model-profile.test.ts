@@ -2,7 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { buildOpenworkRuntimeConfigObjectFromSnapshot } from "../src/openwork-runtime-config";
 import {
+  SMALL_MODEL_DISABLED_APP_TOOLS,
   SMALL_MODEL_DISABLED_BUILTIN_TOOLS,
+  SMALL_MODEL_DISABLED_TOOLS,
   smallModelProfileEnabled,
   smallModelProfileTools,
 } from "../src/yoraito-small-model-profile";
@@ -21,9 +23,12 @@ describe("small-model profile switch", () => {
     expect(smallModelProfileEnabled({ OPENWORK_DESKTOP_DISTRIBUTION: "yoraito", YORAITO_SMALL_MODEL_PROFILE: " 1 " })).toBe(true);
   });
 
-  test("turns every listed built-in tool off and leaves the rest alone", () => {
+  test("turns every listed built-in and app tool off and leaves the rest alone", () => {
     const tools = smallModelProfileTools({ OPENWORK_DESKTOP_DISTRIBUTION: "yoraito", YORAITO_SMALL_MODEL_PROFILE: "1" });
-    expect(Object.keys(tools ?? {}).sort()).toEqual([...SMALL_MODEL_DISABLED_BUILTIN_TOOLS].sort());
+    expect(Object.keys(tools ?? {}).sort()).toEqual([...SMALL_MODEL_DISABLED_TOOLS].sort());
+    for (const name of [...SMALL_MODEL_DISABLED_BUILTIN_TOOLS, ...SMALL_MODEL_DISABLED_APP_TOOLS]) expect(tools?.[name]).toBe(false);
+    // The browser and OpenWork's own app tools a 4B model reached for instead of the finance tools.
+    for (const name of ["browser_tabs", "browser_handoff", "openwork_query", "openwork_execute"]) expect(tools?.[name]).toBe(false);
     expect(Object.values(tools ?? {}).every((value) => value === false)).toBe(true);
     // MCP tools such as the finance server are not named here, so they stay on.
     expect(tools?.["yoraito-finance_finance_analysis_working_capital"]).toBeUndefined();

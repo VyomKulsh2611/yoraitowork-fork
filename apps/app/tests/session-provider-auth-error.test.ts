@@ -62,3 +62,19 @@ describe("AI Gateway provider credential failures", () => {
     expect(presentation.description).toBe("Check or replace your API key in model settings.")
   })
 })
+
+describe("the engine's health check of a local helper it is still starting", () => {
+  // Seen on a first run of the installed 0.1.0-alpha.10 on Windows; the engine retried for about 80 s.
+  const message = 'health resp: Get "http://127.0.0.1:62998/health": dial tcp 127.0.0.1:62998: connectex: No connection could be made because the target machine actively refused it.'
+
+  test("reads as the engine reconnecting, not as a raw network error", () => {
+    const shown = presentOpencodeSessionError({ name: "APIError", data: { message } })
+    expect(shown.kind).toBe("provider-connection-dropped")
+    expect(shown.title).not.toContain("connectex")
+  })
+
+  test("a refused workspace server and a refused remote provider keep their own readings", () => {
+    expect(presentOpencodeSessionError({ name: "UnknownError", data: { message: "openwork:desktop connect ECONNREFUSED 127.0.0.1:4096" } }).kind).toBe("workspace-unavailable")
+    expect(presentOpencodeSessionError({ name: "UnknownError", data: { message: "Unable to connect. Is the computer able to access the url? ConnectionRefused api.example.com" } }).kind).toBe("provider-unreachable")
+  })
+})

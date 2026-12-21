@@ -119,6 +119,13 @@ function sessionErrorKind(
   if (/\bConnectionRefused\b|\bECONNREFUSED\b|Unable to connect\. Is the computer able to access the url/i.test(transport)
     && !/127\.0\.0\.1|localhost|\[::1\]/.test(transport)) return "provider-unreachable";
   if (/\bECONNRESET\b|socket connection was closed unexpectedly|\bsocket hang up\b/i.test(transport)) return "provider-connection-dropped";
+  // The engine's own health check of a local helper it is still starting (Go's Windows wording): "health resp: Get
+  // http://127.0.0.1:<port>/health: dial tcp ...: connectex: No connection could be made because the target machine
+  // actively refused it." The engine retries; on a first run it took about 80 s. It is the engine reconnecting, not a
+  // fault to show verbatim, and not the workspace server (that is the "openwork:desktop" case above).
+  if (/\bhealth resp:/i.test(transport) && /\bconnectex\b|actively refused|connection refused/i.test(transport)) {
+    return "provider-connection-dropped";
+  }
   if (
     name === "MessageAbortedError" ||
     code === "ABORT_ERR" ||
