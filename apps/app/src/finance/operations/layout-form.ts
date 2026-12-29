@@ -12,6 +12,9 @@ import { readPdfLines, type PdfLine, type PdfPageLines, type PdfWord } from "./p
  * Positions come from pdfium (see pdf-words.ts). A column heading is a numbered label ("1.BCD", "14.TOTAL DUTY");
  * unnumbered words extend the label before them, and a label printed twice on a line gets "#2" on its second use.
  * Column keys in a spec are those labels without the number, upper-cased and with single spaces ("TOTAL DUTY").
+ *
+ * A document whose lines are recognised by how they read rather than by numbered headings (a supplier invoice: an item
+ * line, then its lot lines, then its expiry date) is read with a `records` reader, a pattern per kind of line.
  */
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -53,6 +56,15 @@ const textSpec = z.object({
   before: z.string().min(1),
 });
 
+/** A kind of line that follows the first line of a record; its named groups are the values. The first rule that matches a line is used. */
+const recordLineSpec = z.object({
+  line: z.string().min(1),
+  /** Each such line starts an entry of this list on the record (the lots of an item). */
+  list: z.string().min(1).optional(),
+  /** The line's values belong to the last entry of this list (the expiry date printed under a lot). */
+  last: z.string().min(1).optional(),
+}).refine((rule) => !(rule.list && rule.last), { message: "Give list (the line starts an entry) or last (it adds to the last entry), not both." });
+
 type Reader =
   | { kind: "after"; label: string[]; fields: z.infer<typeof pickSpec>[] }
   | { kind: "below"; line: string; fields: z.infer<typeof pickSpec>[] }
@@ -63,7 +75,8 @@ type Reader =
       text?: z.infer<typeof textSpec>; into?: string; list?: string; stop?: string }
   | { kind: "blocks"; start: string; list: string; require?: string[]; name?: string; readers: Reader[] }
   | { kind: "labeledGrid"; heading: string; list: string; nameField: string; rows: Array<{ label: string; field: string; type?: z.infer<typeof fieldType> }>;
-      keepIf?: string[]; stop?: string };
+      keepIf?: string[]; stop?: string }
+  | { kind: "records"; list: string; after?: string; start: string; then?: z.infer<typeof recordLineSpec>[]; types?: Record<string, z.infer<typeof fieldType>>; stop?: string };
 
 const readerSchema: z.ZodType<Reader> = z.lazy(() => z.union([
   z.object({ kind: z.literal("after"), label: z.array(z.string().min(1)).min(1), fields: z.array(pickSpec).min(1) }),
@@ -91,6 +104,18 @@ const readerSchema: z.ZodType<Reader> = z.lazy(() => z.union([
     kind: z.literal("labeledGrid"), heading: z.string().min(1), list: z.string().min(1), nameField: z.string().min(1),
     rows: z.array(z.object({ label: z.string().min(1), field: z.string().min(1), type: fieldType.optional() })).min(1),
     keepIf: z.array(z.string()).optional(), stop: z.string().optional(),
+  }),
+  /**
+   * Records recognised line by line. A line matching `start` begins a record; the lines after it are matched with
+   * `then`. Values are the patterns' named groups, (?<quantity>[\d,.]+), typed by `types`. The words of a line are
+   * joined with single spaces. A record goes on over a page break: lines before the next `start` belong to it.
+   */
+  z.object({
+    kind: z.literal("records"), list: z.string().min(1),
+    /** Lines up to and including the first match on a page (the column headings) are skipped; a page without it is not read. */
+    after: z.string().min(1).optional(),
+    start: z.string().min(1), then: z.array(recordLineSpec).optional(),
+    types: z.record(z.string(), fieldType).optional(), stop: z.string().min(1).optional(),
   }),
 ]));
 
@@ -137,6 +162,8 @@ export const layoutSpecSchema = z.object({
   name: z.string().min(1),
   /** Every pattern must match a line somewhere in the file, or the file is refused with `message`. */
   identify: z.object({ lines: z.array(z.string().min(1)).min(1), message: z.string() }),
+  /** How the form writes numbers. decimal "," reads 1.234,50 as 1234.5; the default "." reads 1,234.50 so. */
+  numbers: z.object({ decimal: z.enum([".", ","]) }).optional(),
   /** Read from every page; the first page that yields `distinct.field` supplies the document fields. */
   header: z.array(readerSchema).optional(),
   /** Refuse a file whose pages disagree on this header field (two documents in one file). */
@@ -196,22 +223,25 @@ function findLine(lines: PdfLine[], pattern: RegExp, from = 0, to = lines.length
   return -1;
 }
 
-function toNumber(value: string | undefined): number | undefined {
+type Decimal = "." | ",";
+
+function toNumber(value: string | undefined, decimal: Decimal = "."): number | undefined {
   if (value === undefined) return undefined;
   // Accounting notation: (250.00) is -250.00.
   const bracketed = /^\(\s*(.+?)\s*\)$/.exec(value.trim());
-  const cleaned = (bracketed ? bracketed[1]! : value).replace(/,/g, "");
+  const digits = bracketed ? bracketed[1]! : value;
+  const cleaned = decimal === "," ? digits.replace(/\./g, "").replace(",", ".") : digits.replace(/,/g, "");
   if (!/^-?\d*\.?\d+$/.test(cleaned)) return undefined;
   const number = Number(cleaned);
   if (!Number.isFinite(number)) return undefined;
   return bracketed ? -Math.abs(number) : number;
 }
 
-function typed(value: string | undefined, type: z.infer<typeof fieldType> | undefined): string | number | undefined {
+function typed(value: string | undefined, type: z.infer<typeof fieldType> | undefined, decimal?: Decimal): string | number | undefined {
   if (value === undefined) return undefined;
-  if (type === "number") return toNumber(value);
+  if (type === "number") return toNumber(value, decimal);
   if (type === "integer") {
-    const number = toNumber(value);
+    const number = toNumber(value, decimal);
     return number !== undefined && Number.isInteger(number) ? number : undefined;
   }
   return value;
@@ -257,7 +287,7 @@ function listAt(data: Data, path: string): Data[] {
 // ---------------------------------------------------------------------------------------------------------------
 // Readers
 
-type Ctx = { page: number; warnings: string[]; mode: "set" | "first" };
+type Ctx = { page: number; warnings: string[]; mode: "set" | "first"; decimal?: Decimal };
 
 /** A warning that names the page it came from; the same message on the same page is reported once. */
 function pageWarn(ctx: Ctx): (message: string) => void {
@@ -272,19 +302,19 @@ function fieldOf(spec: LayoutFieldSpec): Exclude<LayoutFieldSpec, string> {
 }
 
 /** `warn` is given when a value that cannot be read should be reported; probing reads pass nothing. */
-function columnValues(columns: Record<string, LayoutFieldSpec>, values: Map<string, { text: string }>, into: Data, mode: "set" | "first", warn?: (message: string) => void) {
+function columnValues(columns: Record<string, LayoutFieldSpec>, values: Map<string, { text: string }>, into: Data, mode: "set" | "first", warn?: (message: string) => void, decimal?: Decimal) {
   for (const [label, raw] of Object.entries(columns)) {
     const spec = fieldOf(raw);
     const text = values.get(label.toUpperCase())?.text;
     if (text === undefined || spec.blank?.includes(text)) continue;
     if (spec.match && !new RegExp(spec.match).test(text)) continue;
-    const value = typed(text, spec.type);
+    const value = typed(text, spec.type, decimal);
     if (value === undefined && (spec.type === "number" || spec.type === "integer")) warn?.(`${label.toLowerCase()} reads "${text}", which is not ${spec.type === "integer" ? "a whole number" : "a number"}, so ${spec.field} was not read.`);
     setPath(into, spec.field, value, spec.append ? "append" : mode);
   }
 }
 
-function pickWords(words: string[], picks: z.infer<typeof pickSpec>[], into: Data, mode: "set" | "first", warn?: (message: string) => void) {
+function pickWords(words: string[], picks: z.infer<typeof pickSpec>[], into: Data, mode: "set" | "first", warn?: (message: string) => void, decimal?: Decimal) {
   for (const pick of picks) {
     const pattern = pick.match ? new RegExp(pick.match) : undefined;
     let text: string | undefined;
@@ -292,7 +322,7 @@ function pickWords(words: string[], picks: z.infer<typeof pickSpec>[], into: Dat
       text = words[pick.index < 0 ? words.length + pick.index : pick.index];
       if (text !== undefined && pattern && !pattern.test(text)) text = undefined;
     } else if (pattern) text = words.find((word) => pattern.test(word));
-    const value = typed(text, pick.type);
+    const value = typed(text, pick.type, decimal);
     if (text !== undefined && value === undefined && (pick.type === "number" || pick.type === "integer")) warn?.(`"${text}" is not ${pick.type === "integer" ? "a whole number" : "a number"}, so ${pick.field} was not read.`);
     setPath(into, pick.field, value, mode);
   }
@@ -318,7 +348,7 @@ function runReader(reader: Reader, lines: PdfLine[], target: Data, ctx: Ctx): vo
         const words = line.words.map((word) => word.text);
         for (let at = 0; at + reader.label.length <= words.length; at += 1) {
           if (reader.label.every((part, offset) => words[at + offset] === part)) {
-            pickWords(words.slice(at + reader.label.length), reader.fields, target, ctx.mode, pageWarn(ctx));
+            pickWords(words.slice(at + reader.label.length), reader.fields, target, ctx.mode, pageWarn(ctx), ctx.decimal);
             return;
           }
         }
@@ -327,7 +357,7 @@ function runReader(reader: Reader, lines: PdfLine[], target: Data, ctx: Ctx): vo
     }
     case "below": {
       const at = findLine(lines, new RegExp(reader.line));
-      if (at >= 0) pickWords(lines[at + 1]?.words.map((word) => word.text) ?? [], reader.fields, target, ctx.mode, pageWarn(ctx));
+      if (at >= 0) pickWords(lines[at + 1]?.words.map((word) => word.text) ?? [], reader.fields, target, ctx.mode, pageWarn(ctx), ctx.decimal);
       return;
     }
     case "grid": {
@@ -345,19 +375,19 @@ function runReader(reader: Reader, lines: PdfLine[], target: Data, ctx: Ctx): vo
         const values = underHeadings(columns, words);
         if (reader.list) {
           const record: Data = {};
-          columnValues(reader.columns, values, record, "set", pageWarn(ctx));
+          columnValues(reader.columns, values, record, "set", pageWarn(ctx), ctx.decimal);
           if (Object.keys(record).length && hasAll(record, reader.require)) listAt(target, reader.list).push(record);
           continue;
         }
         const probe: Data = {};
-        columnValues(reader.columns, values, probe, "set");
+        columnValues(reader.columns, values, probe, "set", undefined, ctx.decimal);
         if (reader.ifAny && !Object.keys(probe).length) continue;
         let into = target;
         if (reader.into) {
           into = (getPath(target, reader.into) as Data | undefined) ?? {};
           setPath(target, reader.into, into);
         }
-        columnValues(reader.columns, values, into, ctx.mode, pageWarn(ctx));
+        columnValues(reader.columns, values, into, ctx.mode, pageWarn(ctx), ctx.decimal);
       }
       return;
     }
@@ -368,7 +398,7 @@ function runReader(reader: Reader, lines: PdfLine[], target: Data, ctx: Ctx): vo
           const match = pattern.exec(word.text);
           if (!match) continue;
           const record: Data = {};
-          for (const [field, spec] of Object.entries(reader.fields)) setPath(record, field, typed(match[spec.group], spec.type));
+          for (const [field, spec] of Object.entries(reader.fields)) setPath(record, field, typed(match[spec.group], spec.type, ctx.decimal));
           listAt(target, reader.list).push(record);
         }
       }
@@ -400,7 +430,7 @@ function runReader(reader: Reader, lines: PdfLine[], target: Data, ctx: Ctx): vo
         if (startWhen.every(([label, pattern]) => pattern.test(values.get(label)?.text ?? ""))) {
           if (!reader.list && current) break; // one record: only the first row
           const record: Data = {};
-          columnValues(reader.columns, values, record, "set", pageWarn(ctx));
+          columnValues(reader.columns, values, record, "set", pageWarn(ctx), ctx.decimal);
           if (text) record[text.field] = textWords.map((word) => word.text).join(" ");
           if (reader.list) {
             listAt(target, reader.list).push(record);
@@ -449,11 +479,58 @@ function runReader(reader: Reader, lines: PdfLine[], target: Data, ctx: Ctx): vo
           const row = reader.rows.find((candidate) => new RegExp(candidate.label).test(label));
           if (!row) continue;
           for (const [head, value] of underHeadings(columns, line.words.filter((word) => word.x0 >= labelEnd))) {
-            setPath(entries.get(head)!, row.field, typed(value.text, row.type));
+            setPath(entries.get(head)!, row.field, typed(value.text, row.type, ctx.decimal));
           }
         }
         const keep = reader.keepIf ?? reader.rows.map((row) => row.field);
         list.push(...[...entries.values()].filter((entry) => keep.some((field) => Boolean(entry[field]))));
+      }
+      return;
+    }
+    case "records": {
+      const heading = reader.after ? findLine(lines, new RegExp(reader.after)) : -1;
+      if (reader.after && heading < 0) return;
+      const start = new RegExp(reader.start);
+      const rules = (reader.then ?? []).map((rule) => ({ ...rule, pattern: new RegExp(rule.line) }));
+      const stop = reader.stop ? new RegExp(reader.stop) : undefined;
+      const warn = pageWarn(ctx);
+      const list = listAt(target, reader.list);
+      const put = (record: Data, groups: Record<string, string | undefined> | undefined, text: string) => {
+        for (const [field, found] of Object.entries(groups ?? {})) {
+          if (found === undefined) continue;
+          const type = reader.types?.[field];
+          const value = typed(found, type, ctx.decimal);
+          if (value === undefined) warn(`"${found}" in "${text}" is not ${type === "integer" ? "a whole number" : "a number"}, so ${field} was not read.`);
+          else record[field] = value;
+        }
+      };
+      for (const line of lines.slice(heading + 1)) {
+        const text = lineText(line);
+        if (stop?.test(text)) break;
+        const first = start.exec(text);
+        if (first) {
+          const record: Data = {};
+          put(record, first.groups, text);
+          list.push(record);
+          continue;
+        }
+        const current = list[list.length - 1];
+        for (const rule of rules) {
+          const found = rule.pattern.exec(text);
+          if (!found) continue;
+          if (!current) { warn(`"${text}" comes before the first line of any of the ${reader.list}, so it was not used.`); break; }
+          if (rule.list) {
+            const entry: Data = {};
+            put(entry, found.groups, text);
+            listAt(current, rule.list).push(entry);
+          } else if (rule.last) {
+            const entries = listAt(current, rule.last);
+            const entry = entries[entries.length - 1];
+            if (entry) put(entry, found.groups, text);
+            else warn(`"${text}" comes before any ${rule.last} entry, so it was not used.`);
+          } else put(current, found.groups, text);
+          break;
+        }
       }
       return;
     }
@@ -565,7 +642,7 @@ export function readLayoutForm(pages: PdfPageLines[], spec: LayoutSpec): { data:
   if (spec.header?.length) {
     const headers = pages.filter((page) => page.lines.length).map((page) => {
       const header: Data = {};
-      for (const reader of spec.header!) runReader(reader, page.lines, header, { page: page.page, warnings, mode: "set" });
+      for (const reader of spec.header!) runReader(reader, page.lines, header, { page: page.page, warnings, mode: "set", decimal: spec.numbers?.decimal });
       return header;
     });
     const key = spec.distinct?.field;
@@ -587,7 +664,7 @@ export function readLayoutForm(pages: PdfPageLines[], spec: LayoutSpec): { data:
       if (page.lines.length && !ignored) warnings.push(`Page ${page.page} matched none of the layout's pages and was not read.`);
       continue;
     }
-    const ctx: Ctx = { page: page.page, warnings, mode: "set" };
+    const ctx: Ctx = { page: page.page, warnings, mode: "set", decimal: spec.numbers?.decimal };
     if (!rule.record) {
       for (const reader of rule.readers) runReader(reader, page.lines, data, ctx);
       continue;
@@ -693,7 +770,7 @@ export const documentLayoutTool = defineFinanceTool({
 export const documentReadLayoutTool = defineFinanceTool({
   name: "document.read_layout",
   title: "Read a fixed-layout form with a spec",
-  description: "Read a text PDF form (a customs declaration, a printed statement, a government return) by position, following a layout spec given as data: which pages hold which part, where values sit under labels or column headings, how repeated rows and blocks start, derived totals and the checks the totals must pass. Returns the data and every failed check as a warning. Use document.layout to see a form's words and positions when writing a spec.",
+  description: "Read a text PDF form (a customs declaration, a printed statement, a government return) by position, following a layout spec given as data: which pages hold which part, where values sit under labels or column headings, how repeated rows and blocks start, derived totals and the checks the totals must pass. A document whose lines are recognised by how they read (a supplier invoice's item, lot and expiry lines) is read with a records reader: a pattern with named groups per kind of line; the spec can say that numbers use a decimal comma (1.234,50). Returns the data and every failed check as a warning. Use document.layout to see a form's words and positions when writing a spec.",
   category: "data",
   sideEffect: "read",
   inputSchema: z.object({ path: z.string().min(1), spec: layoutSpecSchema }),
