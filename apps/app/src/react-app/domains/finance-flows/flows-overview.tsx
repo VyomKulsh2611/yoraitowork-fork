@@ -3,6 +3,7 @@ import { Check, ChevronRight, Lock } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { plainRunError } from "./run-words";
 
 export function FlowsPageShell({ simple, children }: { simple: boolean; children: ReactNode }) {
   return (
@@ -109,7 +110,7 @@ export function FlowsAttention(props: {
         ))}
         {failedRuns.map((run) => (
           <button key={run.runId} type="button" className="flex min-h-12 w-full items-center justify-between gap-3 py-2 text-left" onClick={() => props.onOpenRun(run)} data-flow-failed-run={run.runId}>
-            <span className="text-sm">{props.flowName(run.flowId)} did not finish<span className="ml-2 text-xs text-destructive">{run.error ?? "The run failed."}</span></span>
+            <span className="text-sm">{props.flowName(run.flowId)} did not finish<span className="ml-2 text-xs text-destructive">{run.error ? plainRunError(run.error) : "The run failed."}</span></span>
             <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
           </button>
         ))}
@@ -142,8 +143,9 @@ export function FlowsList(props: {
               <div key={`${flow.id}@${flow.version}`} className="space-y-2 py-3" data-flow-id={flow.id}>
                 <div className="flex min-h-8 items-center justify-between gap-3">
                   <span className="text-sm font-medium">{flow.name}</span>
-                  <Button size="sm" variant="outline" disabled={Boolean(props.busy) || missing.length > 0} onClick={() => props.onRun(flow)}>Run</Button>
+                  <Button size="sm" variant="outline" disabled={Boolean(props.busy) || missing.length > 0} onClick={() => props.onRun(flow)}>{props.busy === flow.id ? "Running…" : "Run"}</Button>
                 </div>
+                {props.busy === flow.id ? <p role="status" className="text-xs text-muted-foreground" data-flow-running={flow.id}>Running. With many files this can take a few minutes. The result opens here when it is done.</p> : null}
                 {slots.map((slot) => {
                   const value = paths[slot.name] ?? "";
                   // Slots saved before kinds existed are files: every input slot was a file then, and the button to choose
@@ -167,11 +169,15 @@ export function FlowsList(props: {
                       placeholder={kind === "output" ? "A new folder in Documents, YoraitoWork results" : kind === "folder" ? "Choose a folder" : kind === "connection" ? "Connection id" : kind === "date" || kind === "month" ? "" : kind === "text" ? "" : "Choose a file"}
                     />
                   );
+                  const help = slot.description?.trim();
                   return (
-                    <div key={slot.name} className="flex items-center gap-2 text-xs">
+                    <div key={slot.name} className="space-y-1">
+                    <div className="flex items-center gap-2 text-xs">
                       <label className="w-48 shrink-0 break-words text-muted-foreground" htmlFor={`flow-${flow.id}-${slot.name}`} title={slot.label}>{label}</label>
                       {control}
                       {props.canChoose && (kind === "file" || kind === "folder" || kind === "output") ? <Button size="sm" variant="outline" disabled={Boolean(props.busy)} onClick={() => props.onChoose(flow.id, slot.name, kind === "output" ? "folder" : kind)}>{value ? `Change (${baseName(value)})` : kind === "file" ? "Choose file" : kind === "output" ? "Choose another folder" : "Choose folder"}</Button> : null}
+                    </div>
+                    {help && help !== slot.label ? <p className="pl-50 text-xs text-muted-foreground" data-flow-input-help={slot.name}>{help}</p> : null}
                     </div>
                   );
                 })}

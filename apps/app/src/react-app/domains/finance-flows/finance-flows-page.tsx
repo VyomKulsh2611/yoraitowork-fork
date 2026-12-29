@@ -15,6 +15,7 @@ import { browserDemoToFlow } from "@/finance/flows/browser";
 import { connectorDefinitions } from "@/finance/connectors/credentials";
 import { plainErrorMessage } from "@/finance/journal/form-model";
 import { FlowsAttention, FlowsList, FlowsPageShell, FlowsRecentRuns, inputCanBeEmpty, shortWhen, type FlowInputKind } from "./flows-overview";
+import { pastedPath, plainRunError, unsettledFailures } from "./run-words";
 import { JournalSection } from "./journal-section";
 import { PromptDialog, type PromptField } from "./prompt-dialog";
 import { FolderPickerDialog } from "./folder-picker-dialog";
@@ -560,11 +561,16 @@ export function FinanceFlowsPage({ onClose, onAuthor, onOpenConnectors, captureS
   const run = async (flow: FlowSummary) => {
     setBusy(flow.id); setMessage(""); setError(""); setFinishedRun(null);
     try {
-      const inputs = flowPaths[flow.id] ?? {};
+      const isPath = (name: string) => ["file", "folder", "output"].includes((flow.inputSlots ?? []).find((slot) => slot.name === name)?.kind ?? "file");
+      const inputs = Object.fromEntries(Object.entries(flowPaths[flow.id] ?? {}).map(([name, value]) => [name, isPath(name) ? pastedPath(value) : value]));
       const missing = (flow.inputSlots ?? []).filter((slot) => !inputCanBeEmpty(slot) && !inputs[slot.name]?.trim());
       if (missing.length) throw new Error(`Missing input: ${missing.map((slot) => slot.label).join(", ")}`);
-      const result = await desktopBridge.financeFlowRunStored(flow.id, inputs) as { status?: string; manifest?: RunSummary; paused?: { message?: string } };
-      setMessage(result.status === "ok" ? `${flow.name} completed.` : result.paused?.message ?? `${flow.name} is ${result.status ?? "unknown"}.`);
+      const result = await desktopBridge.financeFlowRunStored(flow.id, inputs) as { status?: string; manifest?: RunSummary | null; error?: string; paused?: { message?: string } };
+      // A run can stop before it has a record to open (an unknown step, a missing approval store); its reason is only here.
+      const reason = result.error ?? result.manifest?.error;
+      if (result.status === "failed" && !result.manifest) throw new Error(`${flow.name} did not finish. ${reason ? plainRunError(reason) : ""}`.trim());
+      setMessage(result.status === "ok" ? `${flow.name} completed.`
+        : result.paused?.message ?? (result.status === "failed" ? `${flow.name} did not finish. ${reason ? plainRunError(reason) : ""}`.trim() : `${flow.name} is ${result.status ?? "unknown"}.`));
       if (result.manifest) { setFinishedRun(result.manifest); if (mounted.current) await openRun(result.manifest); }
       await load();
     } catch (nextError) { setError(errorText(nextError)); }
@@ -737,7 +743,8 @@ export function FinanceFlowsPage({ onClose, onAuthor, onOpenConnectors, captureS
   };
 
   const pending = approvals.filter((approval) => approval.status === "pending");
-  const approved = approvals.filter((approval) => approval.status === "approved" && !finishedRunIds.has(approval.runId));
+  // Approving a new version of a flow ("freeze:<flow>") starts no run, so there is none to finish.
+  const approved = approvals.filter((approval) => approval.status === "approved" && !finishedRunIds.has(approval.runId) && !approval.runId.startsWith("freeze:"));
   const failedRuns = runs.filter((run) => run.status === "failed");
 
   const flowName = (flowId: string) => flows.find((flow) => flow.id === flowId)?.name ?? flowId;
@@ -1240,7 +1247,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, onOpenConnectors, captureS
           <FlowsAttention
             pending={pending}
             approvedToResume={approved}
-            failedRuns={failedRuns}
+            failedRuns={unsettledFailures(runs)}
             flowName={flowName}
             canApprove={Boolean(actor.trim()) && (actorRoles.includes("reviewer") || actorRoles.includes("admin"))}
             busy={busy}

@@ -30,8 +30,9 @@ import {
 // (an order export, a gateway settlement report) runs past any fixed count. Memory stays bounded by the
 // package byte limits in ooxml-package.ts (compressed size, per-entry and total inflated size, compression
 // ratio), and each sheet by Excel's own row and column maximums.
-export const XLSX_MAX_SHEETS = 64;
-export const XLSX_WRITE_MAX_SHEETS = 32;
+export const XLSX_MAX_SHEETS = 256;
+// One sheet per document of a month (shipments, branches, employees) goes well past a few dozen.
+export const XLSX_WRITE_MAX_SHEETS = 256;
 const EXCEL_MAX_ROWS = 1_048_576;
 const EXCEL_MAX_COLUMNS = 16_384;
 const SHEET_NAME_MAX_CHARS = 31;
@@ -111,6 +112,13 @@ export type XlsxSheetInput = {
    * outside every range, and header cells, keep the default look.
    */
   formats?: XlsxNumberFormat[];
+  /** Cell ranges shown in bold ("A4:F4"): the headings and totals of a sheet with more than one table. */
+  bold?: string[];
+  /**
+   * 1-based rows that hold a title or a sentence rather than table cells. Their text runs on over the empty cells to the
+   * right, so it is left out when column widths are worked out; otherwise one long title makes its column too wide.
+   */
+  textRows?: number[];
 };
 
 export type XlsxNumberFormat = { range: string; format: string };
@@ -675,14 +683,19 @@ function worksheetXml(sheet: XlsxSheetInput, styles: FormatStyles = new FormatSt
   const formats = (sheet.formats ?? []).map((entry) => {
     const range = parseRange(entry.range);
     if (!range) throw new Error(`Sheet "${sheet.name ?? ""}": number format range "${entry.range}" is not an A1-style range such as C5:F20.`);
-    return { range, style: styles.indexFor(entry.format) };
+    return { range, format: entry.format, style: styles.indexFor(entry.format) };
+  }).reverse(); // the last range that holds a cell wins
+  const boldRanges = (sheet.bold ?? []).map((entry) => {
+    const range = parseRange(entry);
+    if (!range) throw new Error(`Sheet "${sheet.name ?? ""}": bold range "${entry}" is not an A1-style range such as A4:F4.`);
+    return range;
   });
+  const textRows = new Set(sheet.textRows ?? []);
+  const inRange = (range: CellRange, row: number, column: number) => row >= range.firstRow && row <= range.lastRow && column >= range.firstColumn && column <= range.lastColumn;
   const formatStyle = (row: number, column: number): number => {
-    for (let index = formats.length - 1; index >= 0; index -= 1) {
-      const { range, style } = formats[index]!;
-      if (row >= range.firstRow && row <= range.lastRow && column >= range.firstColumn && column <= range.lastColumn) return style;
-    }
-    return 0;
+    const found = formats.find(({ range }) => inRange(range, row, column));
+    if (!boldRanges.some((range) => inRange(range, row, column))) return found?.style ?? 0;
+    return found ? styles.indexFor(found.format, true) : 1;
   };
   const columnCount = rows.reduce((max, row) => Math.max(max, row.length), 0);
   if (rows.length > EXCEL_MAX_ROWS) throw new Error(`Sheet "${sheet.name ?? ""}" has ${rows.length} rows; Excel allows ${EXCEL_MAX_ROWS}.`);
@@ -693,7 +706,7 @@ function worksheetXml(sheet: XlsxSheetInput, styles: FormatStyles = new FormatSt
   rows.forEach((row, rowIndex) => {
     const cells: string[] = [];
     row.forEach((value, columnIndexZero) => {
-      widths[columnIndexZero] = Math.max(widths[columnIndexZero], displayWidth(value));
+      if (!textRows.has(rowIndex + 1)) widths[columnIndexZero] = Math.max(widths[columnIndexZero], displayWidth(value));
       const xml = cellXml(`${columnLetters(columnIndexZero + 1)}${rowIndex + 1}`, value, header && rowIndex === 0 ? 1 : formatStyle(rowIndex + 1, columnIndexZero + 1));
       if (xml) cells.push(xml);
     });
@@ -712,26 +725,29 @@ function worksheetXml(sheet: XlsxSheetInput, styles: FormatStyles = new FormatSt
   return { xml, rows: rows.length, columns: columnCount };
 }
 
-/** Cell styles: 0 is the default, 1 the bold header, and each number format used gets its own style after those. */
+/** Cell styles: 0 is the default, 1 the bold header, and each number format used (plain, bold) gets its own style after those. */
 class FormatStyles {
   private readonly codes: string[] = [];
+  private readonly styles: Array<{ code: number; bold: boolean }> = [];
 
-  indexFor(format: string): number {
+  indexFor(format: string, bold = false): number {
     const code = format.trim();
     if (!code) throw new Error("A number format needs a format code, such as #,##0.00.");
     if (code.length > 255) throw new Error("A number format code may be at most 255 characters.");
-    let index = this.codes.indexOf(code);
-    if (index < 0) index = this.codes.push(code) - 1;
+    let codeIndex = this.codes.indexOf(code);
+    if (codeIndex < 0) codeIndex = this.codes.push(code) - 1;
+    let index = this.styles.findIndex((style) => style.code === codeIndex && style.bold === bold);
+    if (index < 0) index = this.styles.push({ code: codeIndex, bold }) - 1;
     return 2 + index;
   }
 
   xml(): string {
     if (!this.codes.length) return STYLES_XML;
     const numFmts = `<numFmts count="${this.codes.length}">${this.codes.map((code, index) => `<numFmt numFmtId="${164 + index}" formatCode="${escapeXml(code)}"/>`).join("")}</numFmts>`;
-    const xfs = this.codes.map((_code, index) => `<xf numFmtId="${164 + index}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`).join("");
+    const xfs = this.styles.map(({ code, bold }) => `<xf numFmtId="${164 + code}" fontId="${bold ? 1 : 0}" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"${bold ? ' applyFont="1"' : ""}/>`).join("");
     return STYLES_XML
       .replace("<fonts ", `${numFmts}<fonts `)
-      .replace('<cellXfs count="2">', `<cellXfs count="${2 + this.codes.length}">`)
+      .replace('<cellXfs count="2">', `<cellXfs count="${2 + this.styles.length}">`)
       .replace("</cellXfs>", `${xfs}</cellXfs>`);
   }
 }

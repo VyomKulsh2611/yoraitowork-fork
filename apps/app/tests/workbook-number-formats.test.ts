@@ -57,6 +57,25 @@ describe("xlsx writer number formats", () => {
     expect(styles).toContain('<cellXfs count="2">');
   });
 
+  test("bold ranges: headings, and totals that keep their number format; a text row does not set the column width", async () => {
+    const { bytes } = await writeXlsxWorkbook([{
+      name: "Costs",
+      header: false,
+      rows: [["A sentence that is much longer than anything in the table below it"], [], ["Item", "Amount"], ["A", 1.5], ["Total", 1.5]],
+      formats: [{ range: "B4:B5", format: "#,##0.00" }],
+      bold: ["A1", "A3:B3", "A5:B5"],
+      textRows: [1],
+    }]);
+    const sheet = await entryText(bytes, "xl/worksheets/sheet1.xml");
+    expect(["A1", "A3", "B3", "A5"].map((cell) => styleOf(sheet, cell))).toEqual(["1", "1", "1", "1"]);
+    expect([styleOf(sheet, "A4"), styleOf(sheet, "B4"), styleOf(sheet, "B5")]).toEqual(["0", "2", "3"]);
+    const styles = await entryText(bytes, "xl/styles.xml");
+    expect(styles).toContain('<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>');
+    expect(styles).toContain('<cellXfs count="4">');
+    expect(sheet).toContain('<col min="1" max="1" width="8" customWidth="1"/>');
+    await expect(writeXlsxWorkbook([{ rows: [["x"]], bold: ["first row"] }])).rejects.toThrow("bold range");
+  });
+
   test("refuses a range that is not A1 notation", async () => {
     await expect(writeXlsxWorkbook([{ name: "Bad", rows: [[1]], formats: [{ range: "amounts", format: "#,##0.00" }] }]))
       .rejects.toThrow('number format range "amounts"');

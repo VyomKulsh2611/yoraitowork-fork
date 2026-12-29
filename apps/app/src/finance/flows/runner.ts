@@ -27,7 +27,7 @@ type ToolLookup = {
 //
 // A step is replayed when its input is the same as before. Its input names files by path, so a client who saves next
 // month's (or a corrected) file over the same path would get last time's result. The cache key therefore also holds
-// each named file's size and modified time, and a folder's files one level down. And a cached step that wrote files
+// each named file's size and modified time, and those of every file under a named folder. And a cached step that wrote files
 // (path + sha256 in its output) is replayed only while those files are still there, unchanged.
 
 function absolutePath(value: string): boolean {
@@ -46,7 +46,16 @@ function namedPaths(value: unknown, out: Set<string> = new Set(), depth = 0): Se
   return out;
 }
 
-/** Size and modified time of each file a step's input names (a folder: its files one level down). */
+/** How many files, and how many folder levels, are looked at under one folder a step names. */
+const FOLDER_FILES_LIMIT = 5_000;
+const FOLDER_DEPTH_LIMIT = 8;
+
+/**
+ * Size and modified time of each file a step's input names. For a folder that is every file in it and in the folders
+ * under it: a month's documents are often kept in one folder per shipment or supplier, and a file added or replaced
+ * there changes the result just as one in the folder itself does. A folder with more files than the limits allow is
+ * never replayed, since not every change in it could be seen.
+ */
 async function fileFingerprints(input: unknown): Promise<Array<[string, number, number]>> {
   const paths = [...namedPaths(input)];
   if (paths.length === 0) return [];
@@ -59,10 +68,24 @@ async function fileFingerprints(input: unknown): Promise<Array<[string, number, 
     if (info.isFile()) {
       out.push([path, info.size, info.mtimeMs]);
     } else if (info.isDirectory()) {
-      const entries = await readdir(path, { withFileTypes: true }).catch(() => []);
-      for (const entry of entries.filter((e) => e.isFile()).map((e) => e.name).sort().slice(0, 500)) {
-        const file = await stat(join(path, entry)).catch(() => null);
-        if (file) out.push([join(path, entry), file.size, file.mtimeMs]);
+      const files: string[] = [];
+      let complete = true;
+      const visit = async (dir: string, depth: number): Promise<void> => {
+        const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+        for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+          if (files.length >= FOLDER_FILES_LIMIT) { complete = false; return; }
+          if (entry.isFile()) files.push(join(dir, entry.name));
+          else if (entry.isDirectory()) {
+            if (depth >= FOLDER_DEPTH_LIMIT) complete = false;
+            else await visit(join(dir, entry.name), depth + 1);
+          }
+        }
+      };
+      await visit(path, 1);
+      if (!complete) { out.push([path, -1, Date.now()]); continue; }
+      for (const file of files) {
+        const found = await stat(file).catch(() => null);
+        if (found) out.push([file, found.size, found.mtimeMs]);
       }
     }
   }
