@@ -6,6 +6,7 @@ import { desktopBridge } from "@/app/lib/desktop";
 import { Button } from "@/components/ui/button";
 import type { FlowRunPanelTab } from "@/react-app/domains/session/panel/panel-tab-store";
 import { openArtifactInPanel, financeArtifactTarget } from "./artifact-handoff";
+import { plainRunError } from "./run-words";
 
 type RunStep = {
   stepId: string;
@@ -126,8 +127,8 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
             <div className="flex items-start gap-3">
               {run.status === "failed" ? <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[var(--yoraito-green-ink)]" />}
               <div className="min-w-0">
-                <div className="text-sm font-medium">{run.flowId} <span className="text-muted-foreground">v{run.flowVersion}</span></div>
-                {run.error ? <div className="mt-1 text-xs text-destructive">{run.error}</div> : null}
+                <div className="text-sm font-medium">{tab.flowName || run.flowId} <span className="text-muted-foreground">v{run.flowVersion}</span></div>
+                {run.error ? <div className="mt-1 text-xs text-destructive">{plainRunError(run.error)}</div> : null}
               </div>
             </div>
 
@@ -138,7 +139,7 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
               {Object.keys(run.inputShape ?? {}).length === 0 ? <p className="text-xs text-muted-foreground">No recorded inputs.</p> : (
                 <div className="space-y-1">
                   {Object.entries(run.inputShape ?? {}).map(([name, fields]) => (
-                    <div key={name} className="text-xs"><span className="font-medium">{name}</span><span className="ml-2 font-mono text-xs text-muted-foreground">{fields.join(", ") || "empty"}</span></div>
+                    <div key={name} className="text-xs"><span className="font-medium">{name}</span>{fields.length ? <span className="ml-2 font-mono text-xs text-muted-foreground">{fields.join(", ")}</span> : null}</div>
                   ))}
                 </div>
               )}
@@ -202,6 +203,8 @@ export function FlowRunPanel({ tab, onClose, sessionId, workspaceRoot }: {
             <Section title="Run">
               <div className="space-y-1 font-mono text-xs text-muted-foreground">
                 <div>Run {run.runId}</div>
+                <div>Flow {run.flowId}</div>
+                {run.error ? <div className="break-words">Error {run.error}</div> : null}
                 <div>Status {run.status ?? "ok"}</div>
                 <div>Hash {run.runHash.slice(0, 24)}…</div>
                 {run.finishedAt ? <div>Finished {new Date(run.finishedAt).toLocaleString()}</div> : null}
