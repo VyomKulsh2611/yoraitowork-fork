@@ -9,7 +9,11 @@ export type ConnectorField = {
   /** Kept for the bring-your-own-app fallback; hidden under "Use your own app keys" in the form. */
   advanced?: boolean;
   options?: string[];
+  /** What the form shows for an option, when the stored word means little to a person. */
+  optionLabels?: Record<string, string>;
   placeholder?: string;
+  /** Shown only while another field has this value, for settings that belong to one way of connecting. */
+  showWhen?: { key: string; is: string };
 };
 
 export type ConnectorDefinition = {
@@ -64,12 +68,12 @@ export const connectorDefinitions: ConnectorDefinition[] = [
   {
     id: "tally", label: "Tally", description: "Read Tally masters, inventory and vouchers, and import approved optional vouchers: through yoraito-core's Tally connector, or offline from exported XML files.",
     fields: [
-      { key: "mode", label: "Mode", kind: "select", options: ["http", "file"], required: true },
-      { key: "url", label: "XML gateway URL", kind: "url", placeholder: "http://127.0.0.1:9000" },
-      { key: "company", label: "Company", kind: "text", required: true },
-      { key: "xmlDir", label: "Exported XML folder", kind: "text" },
-      { key: "outboxDir", label: "Voucher outbox folder", kind: "text" },
-      { key: "command", label: "Connector command (http mode)", kind: "text", placeholder: "yoraito-tally-mcp" },
+      { key: "mode", label: "How to read Tally", kind: "select", options: ["http", "file"], optionLabels: { http: "TallyPrime, open on this computer", file: "XML files exported from Tally" }, required: true },
+      { key: "url", label: "TallyPrime address", kind: "url", placeholder: "http://127.0.0.1:9000", showWhen: { key: "mode", is: "http" } },
+      { key: "company", label: "Company name, exactly as TallyPrime shows it", kind: "text", required: true },
+      { key: "xmlDir", label: "Exported XML folder", kind: "text", showWhen: { key: "mode", is: "file" } },
+      { key: "outboxDir", label: "Voucher outbox folder", kind: "text", showWhen: { key: "mode", is: "file" } },
+      { key: "command", label: "Another connector program, only if you were given one", kind: "text", placeholder: "yoraito-tally-mcp", showWhen: { key: "mode", is: "http" } },
     ],
   },
   {
