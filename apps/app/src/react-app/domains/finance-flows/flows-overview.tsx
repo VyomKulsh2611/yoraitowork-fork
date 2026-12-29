@@ -142,8 +142,9 @@ export function FlowsList(props: {
               <div key={`${flow.id}@${flow.version}`} className="space-y-2 py-3" data-flow-id={flow.id}>
                 <div className="flex min-h-8 items-center justify-between gap-3">
                   <span className="text-sm font-medium">{flow.name}</span>
-                  <Button size="sm" variant="outline" disabled={Boolean(props.busy) || missing.length > 0} onClick={() => props.onRun(flow)}>Run</Button>
+                  <Button size="sm" variant="outline" disabled={Boolean(props.busy) || missing.length > 0} onClick={() => props.onRun(flow)}>{props.busy === flow.id ? "Running…" : "Run"}</Button>
                 </div>
+                {props.busy === flow.id ? <p role="status" className="text-xs text-muted-foreground" data-flow-running={flow.id}>Running. With many files this can take a few minutes. The result opens here when it is done.</p> : null}
                 {slots.map((slot) => {
                   const value = paths[slot.name] ?? "";
                   // Slots saved before kinds existed are files: every input slot was a file then, and the button to choose

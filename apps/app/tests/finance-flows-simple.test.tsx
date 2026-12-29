@@ -104,6 +104,24 @@ describe("the plain Flows page", () => {
     await done();
   });
 
+  test("a flow that is running says so, on its own row only, until it is done", async () => {
+    const other = { id: "month-end-stock", name: "Month end stock", version: 1, inputSlots: [] };
+    const { container, done } = await mount({ simple: true, flows: [{ ...FLOW, inputSlots: [] }, other], runs: [] });
+    const bridge = (window as unknown as { __OPENWORK_ELECTRON__: { invokeDesktop: (command: string, ...args: unknown[]) => Promise<unknown> } }).__OPENWORK_ELECTRON__;
+    const before = bridge.invokeDesktop;
+    let finish: (value: unknown) => void = () => undefined;
+    bridge.invokeDesktop = (command, ...args) => (command === "financeFlowRunStored" ? new Promise((resolve) => { finish = resolve; }) : before(command, ...args));
+    const row = container.querySelector('[data-flow-id="monthly-billing-run"]');
+    const runButton = [...(row?.querySelectorAll("button") ?? [])].find((button) => text(button) === "Run");
+    await act(async () => { runButton?.click(); await new Promise((resolve) => setTimeout(resolve, 10)); });
+    expect([...container.querySelectorAll("[data-flow-running]")].map((note) => note.getAttribute("data-flow-running"))).toEqual(["monthly-billing-run"]);
+    expect(text(runButton ?? null)).toBe("Running…");
+    await act(async () => { finish({ status: "ok" }); await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect(container.querySelector("[data-flow-running]")).toBeNull();
+    expect(text(runButton ?? null)).toBe("Run");
+    await done();
+  });
+
   test("the drafting and data tools are under Advanced, which starts closed", async () => {
     const { container, done } = await mount({ simple: true });
     const advanced = container.querySelector<HTMLDetailsElement>("[data-flows-advanced]");
