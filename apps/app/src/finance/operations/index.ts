@@ -3,6 +3,7 @@ export { querySqlTool, sqlOperations } from "./sql";
 export { documentExtractTool, documentOperations } from "./document";
 export { billOfEntryOperations, billOfEntryReadTool, icegateBillOfEntrySpec, parseBillOfEntry, type BillOfEntry } from "./bill-of-entry";
 export { documentLayoutTool, documentReadLayoutTool, layoutFormOperations, layoutSpecSchema, readLayoutForm, type LayoutSpec } from "./layout-form";
+export { documentReadFolderTool, layoutFolderOperations } from "./layout-folder";
 export { landedCostOperations, landedCostRegisterTool } from "./landed-cost";
 export { allocateCosts, allocateCostsTool, allocationOperations, allocationRequestSchema, type AllocationRequest, type AllocationResult } from "./allocation";
 export { buildStockVouchers, stockVoucherOperations, stockVouchersTool, type StockVouchersInput, type StockVouchersOutput } from "./stock-vouchers";

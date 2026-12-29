@@ -16,7 +16,7 @@ import { tallyTools } from "./tally-tools";
 import { businessCentralTools } from "./businesscentral-tools";
 import { createSourceTools } from "../operations/source";
 import type { SourceSyncStore } from "../sources";
-import { artifactOperations, browserOperations, decisionOperations, documentOperations, billOfEntryOperations, layoutFormOperations, landedCostOperations, allocationOperations, stockVoucherOperations, documentOcrTools, sqlOperations, tableOperations, workbookTemplateOperations, reportOperations, statementOperations, checkOperations, shellOperations, computerOperations, humanOperations, dataSnapshotOperations, dataParquetOperations, duckdbQueryOperations, dataContractOperations, dataIngestOperations, dataRecordsOperations } from "../operations";
+import { artifactOperations, browserOperations, decisionOperations, documentOperations, billOfEntryOperations, layoutFormOperations, layoutFolderOperations, landedCostOperations, allocationOperations, stockVoucherOperations, documentOcrTools, sqlOperations, tableOperations, workbookTemplateOperations, reportOperations, statementOperations, checkOperations, shellOperations, computerOperations, humanOperations, dataSnapshotOperations, dataParquetOperations, duckdbQueryOperations, dataContractOperations, dataIngestOperations, dataRecordsOperations } from "../operations";
 import { createFlowTools, type FlowApprovalStore, type FlowDraftStore, type FlowLedger, type FlowReplayStore, type FlowRunStateStore, type FlowRunStore, type FlowStore } from "../flows";
 import type { ApprovalStoreLike } from "../approvals";
 
@@ -33,7 +33,7 @@ export function createFinanceToolRegistry(options: {
   sourceCacheDir?: string;
 } = {}): FinanceToolRegistry {
   const registry = new FinanceToolRegistry();
-  for (const operation of [...tableOperations, ...artifactOperations, ...sqlOperations, ...documentOperations, ...billOfEntryOperations, ...layoutFormOperations, ...landedCostOperations, ...allocationOperations, ...stockVoucherOperations, ...documentOcrTools, ...decisionOperations, ...browserOperations, ...workbookTemplateOperations, ...reportOperations, ...statementOperations, ...checkOperations, ...shellOperations, ...computerOperations, ...humanOperations, ...dataSnapshotOperations, ...dataParquetOperations, ...duckdbQueryOperations, ...dataContractOperations, ...dataIngestOperations, ...dataRecordsOperations]) registry.register(operation);
+  for (const operation of [...tableOperations, ...artifactOperations, ...sqlOperations, ...documentOperations, ...billOfEntryOperations, ...layoutFormOperations, ...layoutFolderOperations, ...landedCostOperations, ...allocationOperations, ...stockVoucherOperations, ...documentOcrTools, ...decisionOperations, ...browserOperations, ...workbookTemplateOperations, ...reportOperations, ...statementOperations, ...checkOperations, ...shellOperations, ...computerOperations, ...humanOperations, ...dataSnapshotOperations, ...dataParquetOperations, ...duckdbQueryOperations, ...dataContractOperations, ...dataIngestOperations, ...dataRecordsOperations]) registry.register(operation);
   for (const tool of analysisTools) registry.register(tool);
   for (const tool of quickBooksTools) registry.register(tool);
   for (const tool of createFlowTools(registry, {

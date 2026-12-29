@@ -66,6 +66,8 @@ jobs:
     timeout-minutes: 90
     env:
       GITHUB_TOKEN: ${{ github.token }}
+      # The yoraito-core the Tally connector is built from: a branch, tag or commit.
+      YORAITO_CORE_REF: main
       NODE_OPTIONS: "--max-old-space-size=4096"
     defaults:
       run:
@@ -81,6 +83,25 @@ jobs:
         with:
           bun-version: 1.2.18
       - run: pnpm install --frozen-lockfile
+      # TallyPrime is reached through yoraito-core's connector, built here as a program that needs no Python. The build
+      # starts the finished program and fails when it does not answer; the packaging fails when it is missing.
+      - name: Get yoraito-core
+        uses: actions/checkout@v4
+        with:
+          repository: YoraitoAI/yoraito-core
+          ref: ${{ env.YORAITO_CORE_REF }}
+          path: .yoraito-core
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build the Tally connector
+        run: |
+          python -m pip install --disable-pip-version-check -e ".yoraito-core[mcp]" pyinstaller==6.22.3
+          python .yoraito-core/packaging/tally-connector/build.py "$RUNNER_TEMP/tally-connector"
+          git -C .yoraito-core rev-parse HEAD > "$RUNNER_TEMP/tally-connector/SOURCE-COMMIT.txt"
+          echo "YORAITO_TALLY_CONNECTOR_DIR=$RUNNER_TEMP/tally-connector" >> "$GITHUB_ENV"
+          echo "YORAITO_REQUIRE_TALLY_CONNECTOR=1" >> "$GITHUB_ENV"
       - name: Build the Windows installer
         run: pnpm --filter @openwork/desktop package:yoraito:windows
       - name: Write checksums

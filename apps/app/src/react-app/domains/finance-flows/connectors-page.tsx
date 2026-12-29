@@ -70,8 +70,16 @@ export function ConnectorsPage({ onOpenFlows }: { onOpenFlows?: () => void }) {
   const setField = (id: string, key: string, value: string | boolean) =>
     setDrafts((current) => ({ ...current, [id]: { ...(current[id] ?? {}), [key]: value } }));
 
+  // A list shows its first choice before anyone touches it, so that choice is what is saved: "Mode" read http on the
+  // page while saving said it was missing.
+  const shownChoices = (definition: ConnectorDefinition): Draft => {
+    const saved = connectors.find((entry) => entry.id === definition.id)?.values ?? {};
+    return Object.fromEntries(definition.fields.flatMap((field) =>
+      field.kind === "select" && field.options?.[0] && !saved[field.key] ? [[field.key, field.options[0]]] : []));
+  };
+
   const save = (definition: ConnectorDefinition) => act(definition.id, definition.label, async () => {
-    await desktopBridge.financeConnectorSave(definition.id, drafts[definition.id] ?? {});
+    await desktopBridge.financeConnectorSave(definition.id, { ...shownChoices(definition), ...(drafts[definition.id] ?? {}) });
     setDrafts((current) => { const next = { ...current }; delete next[definition.id]; return next; });
     return `${definition.label} saved.`;
   });
@@ -137,8 +145,10 @@ export function ConnectorsPage({ onOpenFlows }: { onOpenFlows?: () => void }) {
             const setup = connectorSetup[definition.id];
             const draft = drafts[definition.id] ?? {};
             const result = health[definition.id];
-            const primaryFields = definition.fields.filter((field) => !field.advanced);
-            const advancedFields = definition.fields.filter((field) => field.advanced);
+            const shown = (field: ConnectorDefinition["fields"][number]) => !field.showWhen
+              || String(draft[field.showWhen.key] ?? status?.values[field.showWhen.key] ?? shownChoices(definition)[field.showWhen.key] ?? "") === field.showWhen.is;
+            const primaryFields = definition.fields.filter((field) => !field.advanced && shown(field));
+            const advancedFields = definition.fields.filter((field) => field.advanced && shown(field));
             const renderField = (field: ConnectorDefinition["fields"][number]) => {
               const id = `connector-${definition.id}-${field.key}`;
               const saved = status?.values[field.key];
@@ -156,7 +166,7 @@ export function ConnectorsPage({ onOpenFlows }: { onOpenFlows?: () => void }) {
                   <label key={field.key} htmlFor={id} className="space-y-1 text-xs">
                     <span className="text-muted-foreground">{field.label}</span>
                     <select id={id} className="h-8 w-full rounded border border-border bg-background px-2 text-xs" value={String(draft[field.key] ?? saved ?? field.options?.[0] ?? "")} onChange={(event) => setField(definition.id, field.key, event.target.value)}>
-                      {field.options?.map((option) => <option key={option} value={option}>{option}</option>)}
+                      {field.options?.map((option) => <option key={option} value={option}>{field.optionLabels?.[option] ?? option}</option>)}
                     </select>
                   </label>
                 );
