@@ -548,6 +548,12 @@ function runCheck(check: Check, scope: Data, root: Data, warnings: string[]): vo
 // ---------------------------------------------------------------------------------------------------------------
 // The reader
 
+/** Whether a file is the form a spec describes: each of its identify patterns matches a line somewhere in the file. */
+export function fitsLayout(pages: PdfPageLines[], spec: LayoutSpec): boolean {
+  const lines = pages.flatMap((page) => page.lines);
+  return spec.identify.lines.every((pattern) => findLine(lines, new RegExp(pattern)) >= 0);
+}
+
 export function readLayoutForm(pages: PdfPageLines[], spec: LayoutSpec): { data: Data; warnings: string[] } {
   const warnings: string[] = [];
   const blank = pages.filter((page) => page.lines.length === 0).map((page) => page.page);
@@ -558,8 +564,7 @@ export function readLayoutForm(pages: PdfPageLines[], spec: LayoutSpec): { data:
       warnings.push(`Page ${page.page}: most of its text (${page.turnedChars} characters) is drawn turned and is skipped as watermark text, so the page may be sideways. Turn it upright and read it again.`);
     }
   }
-  const allLines = pages.flatMap((page) => page.lines);
-  if (!spec.identify.lines.every((pattern) => findLine(allLines, new RegExp(pattern)) >= 0)) throw new Error(spec.identify.message);
+  if (!fitsLayout(pages, spec)) throw new Error(spec.identify.message);
 
   const data: Data = structuredClone(spec.defaults ?? {}) as Data;
   if (spec.header?.length) {
