@@ -38,15 +38,17 @@ const FLOW = {
 const PENDING = { id: "appr-1", runId: "run_pending_1", stepId: "write", action: "artifact.write", summary: "Write the October billing report", payloadHash: "ab12cd34ef56ab12cd34ef56ab12cd34", status: "pending" };
 const APPROVED = { id: "appr-2", runId: "run_approved_2", stepId: "write", action: "artifact.write", summary: "Write the November billing report", payloadHash: "ff", status: "approved", approvedBy: "Demo Accountant" };
 const RUN_OK = { runId: "run_ok_3", flowId: "monthly-billing-run", flowVersion: 2, finishedAt: "2026-11-10T16:42:00Z", runHash: "9f8e7d6c5b4a39281716151413121110", status: "ok" };
+const RUN_LAST_FAILED = { runId: "run_bad_5", flowId: "month-end-stock", flowVersion: 1, finishedAt: "2026-11-11T09:00:00Z", runHash: "ffeeddccbbaa99887766554433221100", status: "failed", error: "stock: The stock file is missing the Batch column." };
 const RUN_BAD = { runId: "run_bad_4", flowId: "monthly-billing-run", flowVersion: 2, finishedAt: "2026-11-09T09:00:00Z", runHash: "00112233445566778899aabbccddeeff", status: "failed", error: "The usage file is missing the Units column." };
 
-async function mount(options: { simple: boolean; roles?: string[]; empty?: boolean; picked?: string | null; flows?: unknown[]; runs?: unknown[] }, calls: Call[] = []) {
+async function mount(options: { simple: boolean; roles?: string[]; empty?: boolean; picked?: string | null; flows?: unknown[]; runs?: unknown[]; approvals?: unknown[]; runResult?: unknown }, calls: Call[] = []) {
   (window as unknown as { __OPENWORK_ELECTRON__: unknown }).__OPENWORK_ELECTRON__ = {
     invokeDesktop: async (command: string, ...args: unknown[]) => {
       calls.push({ command, args });
       if (command === "pickFile") return options.picked ?? null;
       if (command === "financeFlowList") return options.empty ? [] : options.flows ?? [FLOW];
-      if (command === "financeFlowApprovals") return options.empty ? [] : [PENDING, APPROVED];
+      if (command === "financeFlowApprovals") return options.empty ? [] : options.approvals ?? [PENDING, APPROVED];
+      if (command === "financeFlowRunStored") return options.runResult ?? null;
       if (command === "financeFlowRuns") return options.empty ? [] : options.runs ?? [RUN_OK, RUN_BAD];
       if (["financeDecisionList", "financeScheduleList", "financeFlowDrafts", "financeConnectorList"].includes(command)) return [];
       if (command === "financeLocalActor") return { username: "preparer", id: "preparer", roles: options.roles ?? ["admin", "preparer", "reviewer"] };
@@ -72,7 +74,7 @@ const outsideDetails = (container: HTMLElement) => {
 
 describe("the plain Flows page", () => {
   test("leads with what needs attention, then the flows, then recent runs", async () => {
-    const { container, done } = await mount({ simple: true });
+    const { container, done } = await mount({ simple: true, runs: [RUN_BAD] });
     const headings = [...container.querySelectorAll("h2")].map(text);
     expect(headings.slice(0, 3)).toEqual(["Needs your attention", "Your flows", "Recent runs"]);
     expect(text(container.querySelector("[data-flow-approval]"))).toContain("Write the October billing report");
@@ -262,6 +264,50 @@ describe("the page everyone else sees is unchanged", () => {
     const headings = [...container.querySelectorAll("h2")].map(text).filter((heading) => ["Snapshots", "Waiting for approval", "Exceptions", "Approved, ready to resume", "Frozen flows", "Schedules", "Decision tables", "Recent runs"].includes(heading));
     expect(headings).toEqual(["Snapshots", "Waiting for approval", "Exceptions", "Approved, ready to resume", "Frozen flows", "Schedules", "Decision tables", "Recent runs"]);
     expect(text(container)).toContain("Draft, run, inspect, and approve repeatable finance processes.");
+    await done();
+  });
+
+  test("a failure is settled by a later run of the same flow that finished; another flow's failure stays", async () => {
+    const { container, done } = await mount({ simple: true, flows: [FLOW, { id: "month-end-stock", name: "Month end stock", version: 1 }], runs: [RUN_OK, RUN_BAD, RUN_LAST_FAILED] });
+    const attention = [...container.querySelectorAll("[data-flow-failed-run]")].map((row) => row.getAttribute("data-flow-failed-run"));
+    expect(attention).toEqual(["run_bad_5"]);
+    // The step's own name in front of the reason is left out; the older failure is still under Recent runs.
+    expect(text(container.querySelector("[data-flow-failed-run]"))).toContain("did not finishThe stock file is missing the Batch column.");
+    expect(container.querySelector('[data-flows-recent] [data-flow-run="run_bad_4"]')).not.toBeNull();
+    await done();
+  });
+
+  test("approving a new version of a flow leaves no run to finish", async () => {
+    const freeze = { ...APPROVED, id: "appr-3", runId: "freeze:monthly-billing-run", stepId: "freeze", action: "freeze_flow", summary: "Freeze Monthly billing run as version 3 (now version 2)." };
+    const { container, done } = await mount({ simple: true, approvals: [APPROVED, freeze] });
+    expect([...container.querySelectorAll("[data-flow-approved]")].map((row) => row.getAttribute("data-flow-approved"))).toEqual(["appr-2"]);
+    await done();
+  });
+
+  test("an input's description is shown under it", async () => {
+    const { container, done } = await mount({ simple: true, flows: [{ ...FLOW, inputSlots: [{ name: "usage", label: "Usage file", description: "The export for the month, one row per customer" }, { name: "month", label: "Month", kind: "month", description: "Month" }] }] });
+    expect(text(container.querySelector('[data-flow-input-help="usage"]'))).toBe("The export for the month, one row per customer");
+    // A description that only repeats the label is not shown twice.
+    expect(container.querySelector('[data-flow-input-help="month"]')).toBeNull();
+    await done();
+  });
+
+  test("a path pasted with Windows' quotes runs without them, and a failed run says why in plain words", async () => {
+    const calls: Call[] = [];
+    const flow = { ...FLOW, inputSlots: [{ name: "usage", label: "Usage file" }, { name: "note", label: "Note", kind: "text" }] };
+    const { container, done } = await mount({ simple: true, flows: [flow], runs: [], runResult: { status: "failed", manifest: null, error: "read: ENOENT: no such file or directory, open 'C:\\books\\usage.csv'" } }, calls);
+    const type = (id: string, value: string) => act(async () => {
+      const input = container.querySelector<HTMLInputElement>(`#flow-monthly-billing-run-${id}`);
+      if (!input) throw new Error(`no input ${id}`);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await type("usage", '"C:\\books\\usage.csv"');
+    await type("note", '"quoted on purpose"');
+    const runButton = [...container.querySelectorAll<HTMLButtonElement>("[data-flow-id] button")].find((button) => text(button) === "Run");
+    await act(async () => { runButton?.click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(calls.find((call) => call.command === "financeFlowRunStored")?.args[1]).toEqual({ usage: "C:\\books\\usage.csv", note: '"quoted on purpose"' });
+    expect(text(container.querySelector("[data-flow-error]"))).toBe("Monthly billing run did not finish. This file or folder was not found: C:\\books\\usage.csv. Choose it again, then run.");
     await done();
   });
 });
