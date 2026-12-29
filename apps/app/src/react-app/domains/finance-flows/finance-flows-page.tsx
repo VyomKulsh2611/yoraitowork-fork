@@ -1262,7 +1262,7 @@ export function FinanceFlowsPage({ onClose, onAuthor, onOpenConnectors, captureS
         </>
       ) : null}
 
-      <JournalSection roles={actorLoaded ? actorRoles : undefined} />
+      <JournalSection roles={actorLoaded ? actorRoles : undefined} currency={clients.find((client) => client.id === activeClientId)?.baseCurrency} />
 
       {simple ? (
         <details className="group text-sm" data-flows-advanced>
