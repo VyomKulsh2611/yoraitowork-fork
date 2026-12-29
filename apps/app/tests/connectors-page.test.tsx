@@ -192,4 +192,22 @@ describe("Flows and the Connectors page", () => {
     expect(connectorsSidebarProps(true, open, false)).toEqual({});
     expect(flowsSidebarProps(false, open, true)).toEqual({ flowsActive: false, onOpenFlows: open });
   });
+
+  test("a list saves the choice it shows, and Tally asks only for what its way of reading needs", async () => {
+    const calls: Call[] = [];
+    install(calls, []);
+    const { container, done } = await render(<ConnectorsPage />);
+    const row = container.querySelector("[data-connector='tally']")!;
+    const fields = () => [...row.querySelectorAll("input, select")].map((field) => field.id.replace("connector-tally-", ""));
+    expect(fields()).toEqual(["mode", "url", "company", "command"]);
+    await act(async () => { type(row.querySelector("#connector-tally-company")!, "Example Traders (2026-27)"); });
+    await act(async () => { button(row, "Save")!.click(); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(calls.find((call) => call.command === "financeConnectorSave")?.args).toEqual(["tally", { mode: "http", company: "Example Traders (2026-27)" }]);
+
+    const mode = row.querySelector<HTMLSelectElement>("#connector-tally-mode")!;
+    expect([...mode.options].map((option) => option.textContent)).toEqual(["TallyPrime, open on this computer", "XML files exported from Tally"]);
+    await act(async () => { mode.value = "file"; mode.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(fields()).toEqual(["mode", "company", "xmlDir", "outboxDir"]);
+    await done();
+  });
 });
