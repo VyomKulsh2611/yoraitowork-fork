@@ -259,12 +259,23 @@ function stockItemsXml(line: TallyVoucherLine): string {
   return (line.items ?? []).map((item) => `<INVENTORYALLOCATIONS.LIST><STOCKITEMNAME>${escapeXml(item.item)}</STOCKITEMNAME><ISDEEMEDPOSITIVE>${side}</ISDEEMEDPOSITIVE>${item.rate !== undefined ? `<RATE>${item.rate}${item.unit ? `/${escapeXml(item.unit)}` : ""}</RATE>` : ""}<AMOUNT>${(sign * item.amount).toFixed(2)}</AMOUNT>${quantity(item.quantity, item.unit)}${(item.batches ?? []).map((batch) => `<BATCHALLOCATIONS.LIST>${batch.godown ? `<GODOWNNAME>${escapeXml(batch.godown)}</GODOWNNAME>` : ""}<BATCHNAME>${escapeXml(batch.batch)}</BATCHNAME><AMOUNT>${(sign * batch.amount).toFixed(2)}</AMOUNT>${quantity(batch.quantity, item.unit)}</BATCHALLOCATIONS.LIST>`).join("")}</INVENTORYALLOCATIONS.LIST>`).join("");
 }
 
-/** The Tally import XML of one voucher: what file mode writes to the outbox. */
+/**
+ * The Tally import XML of one voucher: what file mode writes to the outbox. The voucher itself has the shape
+ * yoraito-core posts, which TallyPrime 7.2 took: the date as YYYYMMDD, the voucher type by name, and a debit as a
+ * negative amount that is deemed positive.
+ */
 export function buildTallyVoucherImport(input: { company: string; voucher: TallyVoucher; idempotencyKey: string }): string {
-  const lines = input.voucher.lines.map((line) => `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${escapeXml(line.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${line.isDeemedPositive ? "Yes" : "No"}</ISDEEMEDPOSITIVE><AMOUNT>${line.amount.toFixed(2)}</AMOUNT>${line.narration ? `<NARRATION>${escapeXml(line.narration)}</NARRATION>` : ""}${stockItemsXml(line)}</ALLLEDGERENTRIES.LIST>`).join("");
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.voucher.date.trim());
+  const date = iso ? `${iso[1]}${iso[2]}${iso[3]}` : input.voucher.date.trim();
+  if (!/^\d{8}$/.test(date)) throw new Error(`Tally rejected the voucher: its date "${input.voucher.date}" is not a date Tally can read; give it as YYYY-MM-DD. Nothing was written.`);
+  const lines = input.voucher.lines.map((entry) => {
+    const line = { ...entry, isDeemedPositive: entry.isDeemedPositive ?? entry.amount < 0 };
+    return `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${escapeXml(line.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${line.isDeemedPositive ? "Yes" : "No"}</ISDEEMEDPOSITIVE><AMOUNT>${line.amount.toFixed(2)}</AMOUNT>${line.narration ? `<NARRATION>${escapeXml(line.narration)}</NARRATION>` : ""}${stockItemsXml(line)}</ALLLEDGERENTRIES.LIST>`;
+  }).join("");
   const optional = input.voucher.optional === false ? "" : `<ISOPTIONAL>Yes</ISOPTIONAL>`;
   const reference = input.voucher.reference ?? input.idempotencyKey;
-  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${escapeXml(input.company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA><TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${escapeXml(input.voucher.voucherType)}" ACTION="Create" OBJVIEW="Invoice Voucher View">${optional}<DATE>${escapeXml(input.voucher.date)}</DATE><NARRATION>${escapeXml(input.voucher.narration)}</NARRATION><REFERENCE>${escapeXml(reference)}</REFERENCE>${input.voucher.partyLedger ? `<PARTYLEDGERNAME>${escapeXml(input.voucher.partyLedger)}</PARTYLEDGERNAME>` : ""}${lines}</VOUCHER></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
+  const type = escapeXml(input.voucher.voucherType);
+  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${escapeXml(input.company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA><TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${type}" ACTION="Create"><DATE>${date}</DATE><VOUCHERTYPENAME>${type}</VOUCHERTYPENAME>${optional}<NARRATION>${escapeXml(input.voucher.narration)}</NARRATION><REFERENCE>${escapeXml(reference)}</REFERENCE>${input.voucher.partyLedger ? `<PARTYLEDGERNAME>${escapeXml(input.voucher.partyLedger)}</PARTYLEDGERNAME>` : ""}${lines}</VOUCHER></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
 }
 
 function flattenTallyObjects(value: unknown, collection: string): TallyRecord[] {
@@ -320,11 +331,14 @@ export async function writeTallyVoucher(input: { voucher: TallyVoucher; idempote
   if (posted[key]) return { ...posted[key]!, duplicate: true };
   const stockProblem = tallyStockItemsProblem(input.voucher);
   if (stockProblem) throw new Error(`Tally rejected the voucher: ${stockProblem} Nothing was sent.`);
-  const xml = buildTallyVoucherImport({ company: config.company, voucher: input.voucher, idempotencyKey: key });
   if (config.mode === "file") {
     if (!config.outboxDir) throw new Error("Tally file mode needs an outbox folder for voucher XML.");
+    const xml = buildTallyVoucherImport({ company: config.company, voucher: input.voucher, idempotencyKey: key });
     await mkdir(config.outboxDir, { recursive: true });
-    const path = join(config.outboxDir, `${key}.xml`);
+    // A key such as "stock-cost:Doc:Duty:2026-11-30" holds characters Windows does not take in a file name. The hash
+    // keeps two keys that clean up to the same name from sharing a file.
+    const clean = key.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, "-");
+    const path = join(config.outboxDir, clean === key ? `${key}.xml` : `${clean}-${createHash("sha256").update(key).digest("hex").slice(0, 8)}.xml`);
     await writeFile(path, xml);
     const result: TallyWriteResult = { ok: true, duplicate: false, idempotencyKey: key, mode: "file", path };
     posted[key] = result;

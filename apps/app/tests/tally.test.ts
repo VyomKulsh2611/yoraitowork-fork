@@ -335,6 +335,23 @@ describe("Tally through yoraito-core's connector", () => {
       + "<BATCHALLOCATIONS.LIST><GODOWNNAME>Main store</GODOWNNAME><BATCHNAME>L9</BATCHNAME><AMOUNT>-70.00</AMOUNT></BATCHALLOCATIONS.LIST></INVENTORYALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>");
   });
 
+  test("a voucher file has the date and voucher type as Tally reads them, debits marked, and a name Windows takes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "yoraito-tally-file-"));
+    roots.push(root);
+    process.env.YORAITO_TALLY_MODE = "file";
+    process.env.YORAITO_TALLY_COMPANY = "Demo Company";
+    process.env.YORAITO_TALLY_OUTBOX_DIR = join(root, "outbox");
+    process.env.YORAITO_TALLY_IDEMPOTENCY_DIR = root;
+    const lines = [{ ledger: "Duty on stock", amount: -70 }, { ledger: "Broker", amount: 70 }];
+    const write = await writeTallyVoucher({ voucher: { date: "2026-11-30", voucherType: "Cost journal", narration: "Duty", lines }, idempotencyKey: "stock-cost:Doc 1:Duty:2026-11-30" });
+    expect(write.path).toMatch(/[\\/]outbox[\\/]stock-cost-Doc 1-Duty-2026-11-30-[0-9a-f]{8}\.xml$/);
+    const xml = readFileSync(write.path!, "utf8");
+    expect(xml).toContain('<VOUCHER VCHTYPE="Cost journal" ACTION="Create"><DATE>20261130</DATE><VOUCHERTYPENAME>Cost journal</VOUCHERTYPENAME><ISOPTIONAL>Yes</ISOPTIONAL>');
+    expect(xml).toContain("<LEDGERNAME>Duty on stock</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-70.00</AMOUNT>");
+    expect(xml).toContain("<LEDGERNAME>Broker</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>70.00</AMOUNT>");
+    await expect(writeTallyVoucher({ voucher: { date: "30/11/2026", voucherType: "Journal", narration: "x", lines }, idempotencyKey: "bad-date" })).rejects.toThrow("is not a date Tally can read");
+  });
+
   test("the check fails with the open companies named when the saved company is not one of them", async () => {
     await fakeConnector();
     const registry = createFinanceToolRegistry();
