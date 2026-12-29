@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dataIngestTool } from "../src/finance/operations/data-ingest";
-import { dataParquetTool, pickSheet, selectHeaderRow } from "../src/finance/operations/data-parquet";
+import { dataParquetTool, pickSheet, pickSheets, selectHeaderRow } from "../src/finance/operations/data-parquet";
 import { dataSnapshotTool } from "../src/finance/operations/data-snapshot";
 import { queryDuckdbTool } from "../src/finance/operations/duckdb-query";
 import { tableReadTool } from "../src/finance/operations/table";
@@ -187,5 +187,50 @@ describe("pickSheet and hidden sheets", () => {
   });
   test("a workbook with no hidden sheets behaves as before", () => {
     expect(pickSheet([{ name: "A" }, { name: "B" }]).name).toBe("A");
+  });
+});
+
+// A register that keeps one sheet per document, with the same headings in row 3 of each. All values are invented.
+async function writeRegister(dir: string, change: (sheets: Array<{ name: string; rows: Array<Array<string | number | null>> }>) => void = () => undefined): Promise<string> {
+  const { writeXlsxWorkbook } = await import("@openwork/workbook");
+  const headings = ["Batch", "Name  of item", "Quantity", "Cost"];
+  const sheets: Array<{ name: string; rows: Array<Array<string | number | null>> }> = [
+    { name: "1000001", rows: [["Register"], ["Document", 1000001], headings, [], ["B1", "Widget", 10, 100.5], ["B2", "Widget", 5, 50], [null, "Total", 15, 150.5]] },
+    { name: "Rates", rows: [["Code", "Rate"], ["W", 0.075]] },
+    { name: "1000002", rows: [["Register"], ["Document", 1000002], ["Batch", "Name of item", "Quantity", "Cost"], ["0012", "Gadget", 7, 70]] },
+    { name: "1000003 old", rows: [["Register"], [], headings, ["B9", "Widget", 1, 1]] },
+  ];
+  change(sheets);
+  const source = join(dir, "register.xlsx");
+  writeFileSync(source, (await writeXlsxWorkbook(sheets)).bytes);
+  return source;
+}
+
+describe("data.ingest sheetsLike: a sheet per document in one table", () => {
+  test("stacks the sheets whose name matches, says which row came from where, and names the ones it left out", async () => {
+    await withLake(async (dir) => {
+      const loaded = await dataIngestTool.run({ snapshotId: "r", sources: [{ path: await writeRegister(dir), table: "register", sheetsLike: "\\d{7}", headerRow: 3 }] }) as { parquet: Array<Parquet & { sheets?: string[] }> };
+      expect(loaded.parquet[0]).toMatchObject({ rows: 4, sheets: ["1000001", "1000002"], skippedSheets: ["Rates", "1000003 old"] });
+      expect(loaded.parquet[0]!.columns.map((column) => column.name)).toEqual(["_sheet", "Batch", "Name of item", "Quantity", "Cost"]);
+      const found = await queryDuckdbTool.run({ snapshotId: "r", sql: "select cast(_sheet as varchar) as doc, count(*) as lines, sum(\"Cost\") as cost from register where \"Batch\" is not null group by 1 order by 1" }) as { rows: unknown[] };
+      expect(found.rows).toEqual([{ doc: "1000001", lines: 2, cost: 150.5 }, { doc: "1000002", lines: 1, cost: 70 }]);
+    });
+  });
+
+  test("a sheet with other headings stops the read and says where they differ", async () => {
+    await withLake(async (dir) => {
+      const source = await writeRegister(dir, (sheets) => { sheets[2]!.rows[2] = ["Batch", "Name of item", "Cost", "Quantity"]; });
+      await expect(dataIngestTool.run({ snapshotId: "r", sources: [{ path: source, table: "register", sheetsLike: "\\d{7}", headerRow: 3 }] }))
+        .rejects.toThrow('Sheet "1000002" does not have the same headings as "1000001": in row 3, column 3 it says "Cost", not "Quantity"');
+    });
+  });
+
+  test("no matching sheet, a hidden-only match, a bad pattern and sheet with sheetsLike are refused", async () => {
+    expect(() => pickSheets([{ name: "Summary" }, { name: "1000001", hidden: true }], "\\d+")).toThrow("Visible sheets: Summary");
+    expect(() => pickSheets([{ name: "Summary" }], "(")).toThrow("not a valid pattern");
+    await withLake(async (dir) => {
+      const source = await writeRegister(dir);
+      await expect(dataIngestTool.run({ snapshotId: "r", sources: [{ path: source, table: "register", sheetsLike: "\\d{7}", sheet: 0 }] })).rejects.toThrow("not both");
+    });
   });
 });

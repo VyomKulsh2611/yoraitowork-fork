@@ -20,6 +20,28 @@ export function pickSheet<T extends { name: string; hidden?: boolean }>(sheets: 
   return found;
 }
 
+/**
+ * The visible sheets whose name matches a pattern, in workbook order: a register that keeps one sheet per document. The
+ * pattern has to match the whole name, so "\d{7}" takes "1000001" and not "1000001 old".
+ */
+export function pickSheets<T extends { name: string; hidden?: boolean }>(sheets: T[], pattern: string): T[] {
+  let wanted: RegExp;
+  try { wanted = new RegExp(`^(?:${pattern})$`); } catch { throw new Error(`sheetsLike ${JSON.stringify(pattern)} is not a valid pattern.`); }
+  const found = sheets.filter((sheet) => !sheet.hidden && wanted.test(sheet.name.trim()));
+  if (!found.length) throw new Error(`No visible sheet has a name like ${JSON.stringify(pattern)}. Visible sheets: ${sheets.filter((sheet) => !sheet.hidden).map((sheet) => sheet.name).join(", ")}.`);
+  return found;
+}
+
+/** The headings of a row as they are compared between sheets: trimmed, single spaces, without the empty cells at the end. */
+function headingText(row: string[]): string[] {
+  const cells = row.map((cell) => String(cell ?? "").replace(/\s+/g, " ").trim());
+  while (cells.length && cells[cells.length - 1] === "") cells.pop();
+  return cells;
+}
+
+/** The column that says which sheet a row came from, when several sheets are read into one table. */
+export const SHEET_COLUMN = "_sheet";
+
 /** How far down to look for the heading row. Real exports can carry a long preamble. */
 const HEADER_SCAN_ROWS = 100;
 
@@ -71,6 +93,12 @@ export const dataParquetTool = defineFinanceTool({
     table: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/),
     /** Excel only: sheet name, or 0-based position. Default: the first sheet. */
     sheet: z.union([z.string().min(1), z.number().int().nonnegative()]).optional(),
+    /**
+     * Excel only, instead of sheet: a pattern (regular expression) for the names of the visible sheets to read into one
+     * table, one under the other, for a workbook with a sheet per document. Every sheet must have the same headings in
+     * the same row. A first column, _sheet, holds each row's sheet name; empty rows are left out.
+     */
+    sheetsLike: z.string().min(1).max(200).optional(),
     /** Excel only: 1-based header row, or "auto" to skip title rows. Default: row 1. Rows above it are dropped. */
     headerRow: z.union([z.literal("auto"), z.number().int().positive()]).optional(),
     /** Text files only (CSV, TSV, text): the file's encoding when it is not UTF-8. "windows-1252" is what Excel's "CSV" saves; "utf-16le" and "utf-16be" also work. Default UTF-8; a file that is not UTF-8 is refused, never guessed at. */
@@ -79,6 +107,8 @@ export const dataParquetTool = defineFinanceTool({
   outputSchema: z.object({
     snapshotId: z.string(), table: z.string(), parquetPath: z.string(), parquetHash: z.string(), rows: z.number().int().nonnegative(), columns: z.array(z.object({ name: z.string(), type: z.string() })),
     sheet: z.string().optional(),
+    /** sheetsLike: the sheets that were read, in order. */
+    sheets: z.array(z.string()).optional(),
     skippedSheets: z.array(z.string()).optional(),
     /** Which row held the headings and what sat above it, so the evidence shows what the import dropped. */
     header: z.object({ row: z.number().int().positive(), skippedRows: z.number().int().nonnegative(), skippedSha256: z.string().optional() }).optional(),
@@ -86,6 +116,7 @@ export const dataParquetTool = defineFinanceTool({
     encoding: z.string().optional(),
   }),
   async run(input) {
+    if (input.sheet !== undefined && input.sheetsLike !== undefined) throw new Error("Give sheet (one sheet) or sheetsLike (every sheet whose name matches), not both.");
     const { join } = await import("node:path");
     const { readFile, writeFile, mkdir, stat, access } = await import("node:fs/promises");
     const { createHash } = await import("node:crypto");
@@ -105,6 +136,7 @@ export const dataParquetTool = defineFinanceTool({
     const connection = await instance.connect();
     let reader = "";
     let sheetName: string | undefined;
+    let sheetNames: string[] | undefined;
     let skippedSheets: string[] | undefined;
     let header: ReturnType<typeof headerEvidence> | undefined;
     try {
@@ -139,18 +171,46 @@ export const dataParquetTool = defineFinanceTool({
       } else {
         const { openXlsxWorkbook, sheetGridRows } = await import("@openwork/workbook");
         const workbook = await openXlsxWorkbook(new Uint8Array(await readFile(source)));
-        const sheet = pickSheet(workbook.sheets, input.sheet);
-        const data = await workbook.readSheet(sheet);
-        const grid = sheetGridRows(data);
-        const headerIndex = selectHeaderRow(grid, input.headerRow);
-        header = headerEvidence(grid, headerIndex, (text) => createHash("sha256").update(text).digest("hex"));
-        const headers = grid[headerIndex] ?? [];
         const csvPath = join(parquetDir, `${input.table}.csv`);
         const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
-        await writeFile(csvPath, [headers, ...grid.slice(headerIndex + 1)].map((row) => row.map((value) => escape(String(value ?? ""))).join(",")).join("\n") + "\n");
-        reader = `read_csv_auto(${quote(csvPath)}, header=true)`;
-        sheetName = sheet.name;
-        skippedSheets = workbook.sheets.filter((other) => other !== sheet).map((other) => other.name);
+        if (input.sheetsLike !== undefined) {
+          const chosen = pickSheets(workbook.sheets, input.sheetsLike);
+          let headings: string[] | undefined;
+          const lines: string[][] = [];
+          for (const sheet of chosen) {
+            const grid = sheetGridRows(await workbook.readSheet(sheet));
+            const headerIndex = selectHeaderRow(grid, input.headerRow);
+            const found = headingText(grid[headerIndex] ?? []);
+            if (!headings) {
+              headings = found;
+              header = headerEvidence(grid, headerIndex, (text) => createHash("sha256").update(text).digest("hex"));
+              if (headings.includes(SHEET_COLUMN)) throw new Error(`Sheet "${sheet.name}" already has a column named ${SHEET_COLUMN}.`);
+              lines.push([SHEET_COLUMN, ...headings]);
+            } else if (JSON.stringify(found) !== JSON.stringify(headings)) {
+              const at = Array.from({ length: Math.max(found.length, headings.length) }, (_, index) => index).find((index) => (found[index] ?? "") !== (headings![index] ?? ""))!;
+              throw new Error(`Sheet "${sheet.name}" does not have the same headings as "${chosen[0]!.name}": in row ${headerIndex + 1}, column ${at + 1} it says "${found[at] ?? ""}", not "${headings[at] ?? ""}". Nothing was read.`);
+            }
+            for (const row of grid.slice(headerIndex + 1)) {
+              const cells = row.slice(0, headings.length).map((cell) => String(cell ?? ""));
+              if (cells.some((cell) => cell.trim() !== "")) lines.push([sheet.name.trim(), ...cells, ...Array(headings.length - cells.length).fill("")]);
+            }
+          }
+          await writeFile(csvPath, lines.map((row) => row.map(escape).join(",")).join("\n") + "\n");
+          reader = `read_csv_auto(${quote(csvPath)}, header=true)`;
+          sheetNames = chosen.map((sheet) => sheet.name);
+          skippedSheets = workbook.sheets.filter((other) => !chosen.includes(other)).map((other) => other.name);
+        } else {
+          const sheet = pickSheet(workbook.sheets, input.sheet);
+          const data = await workbook.readSheet(sheet);
+          const grid = sheetGridRows(data);
+          const headerIndex = selectHeaderRow(grid, input.headerRow);
+          header = headerEvidence(grid, headerIndex, (text) => createHash("sha256").update(text).digest("hex"));
+          const headers = grid[headerIndex] ?? [];
+          await writeFile(csvPath, [headers, ...grid.slice(headerIndex + 1)].map((row) => row.map((value) => escape(String(value ?? ""))).join(",")).join("\n") + "\n");
+          reader = `read_csv_auto(${quote(csvPath)}, header=true)`;
+          sheetName = sheet.name;
+          skippedSheets = workbook.sheets.filter((other) => other !== sheet).map((other) => other.name);
+        }
       }
       try {
         await connection.run(`CREATE TABLE ${input.table} AS SELECT * FROM ${reader}`);
@@ -171,6 +231,7 @@ export const dataParquetTool = defineFinanceTool({
         rows: Number(countRows[0]?.rows ?? 0),
         columns: schemaRows.map((row) => ({ name: String(row.column_name ?? ""), type: String(row.column_type ?? "") })),
         ...(sheetName !== undefined ? { sheet: sheetName } : {}),
+        ...(sheetNames ? { sheets: sheetNames } : {}),
         ...(header ? { header } : {}),
         ...(input.encoding && !isUtf8(input.encoding) ? { encoding: input.encoding } : {}),
         // Name every sheet that was NOT read, so a multi-sheet workbook never loses data silently.
