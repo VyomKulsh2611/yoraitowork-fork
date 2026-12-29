@@ -12,6 +12,8 @@ describe("finance tool registry", () => {
       "check.equals",
       "check.trial_balance",
       "computer.program",
+      "connector.businesscentral.health",
+      "connector.businesscentral.read",
       "connector.tally.health",
       "connector.tally.read",
       "connector.tally.write",
@@ -119,7 +121,7 @@ describe("finance tool registry", () => {
       "workbook.template",
       "workbook.write",
     ]);
-    expect(financeTools.list()).toHaveLength(112);
+    expect(financeTools.list()).toHaveLength(114);
     expect(financeTools.mcpTools()).toHaveLength(61);
     expect(financeTools.mcpTools()[0]?.inputSchema).toBeTypeOf("object");
     expect(financeTools.get("table.read")?.exposure).toBe("internal");
