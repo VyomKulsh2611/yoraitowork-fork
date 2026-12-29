@@ -32,6 +32,12 @@ import { defineFinanceTool, type FinanceTool } from "../tools/registry";
  * A check compares a figure (a number, or the document's total of one or more heads) with the figure it should equal,
  * such as the broker's duty invoice. A difference whose cause is known (a penalty on that invoice that is not product
  * cost) is named on the check (`explained`); the check passes when the figure plus the named differences meets it.
+ *
+ * A cost that is not known yet is given as null, never as 0. It is written as MISSING on the document's sheet (typing the
+ * figure there completes the sheet), the document is marked INCOMPLETE and the issue says which cost is missing.
+ * `findings` adds what was found while the request was prepared (a document that is not there, an amount that does not
+ * agree) to the issues, `issuesFirst` puts the issues at the top of the Checks sheet, and `summary` adds a first sheet
+ * with one row per document.
  */
 
 const value = z.union([z.string(), z.number(), z.null()]);
@@ -50,7 +56,8 @@ const headSchema = z.object({
 });
 const columnSchema = z.object({ field: z.string().min(1), label: z.string().min(1) });
 const partSchema = z.union([
-  z.object({ label: z.string().min(1), amount: z.number() }),
+  /** null: the amount is not known, which is not the same as 0. */
+  z.object({ label: z.string().min(1), amount: z.number().nullable() }),
   z.object({ label: z.string().min(1), source: z.string().min(1), head: z.string().min(1) }),
 ]);
 const checkSchema = z.object({
@@ -70,6 +77,8 @@ const documentSchema = z.object({
   title: z.string().optional(),
   /** Free rows shown above the allocation (document numbers and dates). */
   info: z.array(z.array(value)).optional(),
+  /** Values for the columns of the Summary sheet (`summary.fields`). */
+  fields: z.record(z.string(), value).optional(),
   shares: z.array(z.object({ source: z.string().min(1), of: z.string().min(1), amount: z.number().nonnegative() })).optional(),
   pools: z.array(z.object({ head: z.string().min(1), parts: z.array(partSchema) })).optional(),
   groups: z.array(z.object({
@@ -113,12 +122,21 @@ export const allocationRequestSchema = z.object({
   sources: z.array(z.object({
     id: z.string().min(1),
     label: z.string().min(1),
-    amounts: z.record(z.string(), z.number()),
+    /** null: this cost of the source is not known, which is not the same as 0. */
+    amounts: z.record(z.string(), z.number().nullable()),
     allocatedBefore: z.record(z.string(), z.number()).optional(),
   })).optional(),
   documents: z.array(documentSchema).min(1),
   /** Where cost not yet allocated is held until it is (for example "Prepaid expenses"); names the carried-forward block. */
   carriedForwardIn: z.string().min(1).optional(),
+  /** What a document and a source are called on the Checks and Summary sheets ("Order", "Container"). */
+  labels: z.object({ document: z.string().min(1).optional(), source: z.string().min(1).optional() }).optional(),
+  /** Things found while preparing the request, listed with the issues. */
+  findings: z.array(z.object({ document: z.string().nullish(), source: z.string().nullish(), message: z.string().min(1) })).optional(),
+  /** List the issues at the top of the Checks sheet instead of at the bottom. */
+  issuesFirst: z.boolean().optional(),
+  /** Adds a first sheet, Summary, with one row per document: the fields named here, its totals and its status. */
+  summary: z.object({ fields: z.array(columnSchema).optional() }).optional(),
 });
 export type AllocationRequest = z.infer<typeof allocationRequestSchema>;
 type Doc = z.infer<typeof documentSchema>;
@@ -136,7 +154,9 @@ export const allocationResultSchema = z.object({
     shares: z.record(z.string(), z.number()),
     pools: numberMap,
     /** Each pool's parts with their amounts: a fixed amount, or a share of a source (source and head). */
-    poolParts: z.record(z.string(), z.array(z.object({ label: z.string(), amount: z.number(), source: z.string().optional(), head: z.string().optional() }))).optional(),
+    poolParts: z.record(z.string(), z.array(z.object({ label: z.string(), amount: z.number(), source: z.string().optional(), head: z.string().optional(), missing: z.boolean().optional() }))).optional(),
+    /** The costs that were not given, by label. The document's total cost is without them. */
+    missing: z.array(z.string()).optional(),
     lines: z.array(z.object({
       group: z.string().optional(),
       fields: z.record(z.string(), value),
@@ -152,6 +172,8 @@ export const allocationResultSchema = z.object({
   sources: z.array(z.object({
     id: z.string(),
     heads: z.record(z.string(), z.object({ total: z.number(), allocatedBefore: z.number(), thisWorkbook: z.number(), remaining: z.number() })),
+    /** The heads of this source whose amount was not given; they are not in heads. */
+    missing: z.array(z.string()).optional(),
   })),
   checks: z.array(z.object({ document: z.string(), label: z.string(), actual: z.number().optional(), expected: z.number().optional(), explained: z.number().optional(), status: z.enum(["OK", "CHECK", "MISSING"]) })),
   issues: z.array(z.object({ document: z.string().optional(), source: z.string().optional(), message: z.string() })),
@@ -168,7 +190,7 @@ export const allocationResultSchema = z.object({
     purchaseValue: z.number(),
     heads: numberMap,
     totalCost: z.number(),
-    status: z.enum(["OK", "CHECK"]),
+    status: z.enum(["OK", "CHECK", "INCOMPLETE"]),
   })).optional(),
   carriedForward: z.object({
     heldIn: z.string().optional(),
@@ -188,28 +210,31 @@ const fmt = (amount: number) => money(amount).toLocaleString("en-IN", { minimumF
 const AMOUNT = "#,##0.00";
 const SHARE = "0.0000%";
 const RATE = "0.00%";
+/** Shown where a cost was not given. The formulas read it as 0 with N(), so the figure can be typed over it. */
+const MISSING = "MISSING";
 const letters = (index: number): string => { let s = ""; let n = index + 1; while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); } return s; };
 
 type Built = {
-  sheet: { name: string; header: false; rows: XlsxCellInput[][]; formats: XlsxNumberFormat[] };
+  sheet: { name: string; header: false; rows: XlsxCellInput[][]; formats: XlsxNumberFormat[]; bold: string[]; textRows: number[] };
   result: AllocationResult["documents"][number];
   /** Cells the Checks sheet points at: per source and head, the cells this document takes from it. */
   sourceCells: Array<{ source: string; head: string; cell: string; amount: number }>;
   headTotalCell: Map<string, { cell: string; amount: number }>;
   /** The line table's purchase value and total cost totals. */
+  quantityTotalCell: { cell: string; amount: number };
   purchaseTotalCell: { cell: string; amount: number };
   totalCostCell: { cell: string; amount: number };
 };
 
 /** Why a document name cannot be an Excel sheet name as written, or null. The workbook writer would otherwise change it, and the Checks formulas would point at a sheet that does not exist. */
-function sheetNameProblem(name: string): string | null {
+function sheetNameProblem(name: string, withSummary = false): string | null {
   if (!name.trim()) return "it is empty";
   if (name.length > 31) return `it is ${name.length} characters and a sheet name holds 31`;
   const forbidden = /[\u0000-\u001f\u007f\[\]:*?\/\\]/.exec(name);
   if (forbidden) return `it contains "${forbidden[0]}", which a sheet name cannot`;
   if (/^'|'$/.test(name)) return "it starts or ends with an apostrophe";
   if (name !== name.replace(/\s+/g, " ").trim()) return "it has leading, trailing or repeated spaces";
-  if (/^(history|checks)$/i.test(name)) return `"${name}" is a name the workbook reserves`;
+  if (/^(history|checks)$/i.test(name) || (withSummary && /^summary$/i.test(name))) return `"${name}" is a name the workbook reserves`;
   return null;
 }
 
@@ -259,7 +284,7 @@ function validate(request: AllocationRequest): void {
   }
   const names = new Set<string>();
   for (const doc of request.documents) {
-    const sheetProblem = sheetNameProblem(doc.name);
+    const sheetProblem = sheetNameProblem(doc.name, Boolean(request.summary));
     if (sheetProblem) throw new Error(`Document name "${doc.name}" cannot be a sheet name: ${sheetProblem}. The Checks sheet refers to each document by this name, so it has to be usable as written.`);
     if (names.has(doc.name.toLowerCase())) throw new Error(`Document ${doc.name} is listed twice.`);
     names.add(doc.name.toLowerCase());
@@ -323,21 +348,38 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   const groupBasis = new Map(groups.map((group) => [group, lines.filter((row) => row.group === group).reduce((sum, row) => sum + row.basis, 0)]));
   const totalBasis = lines.reduce((sum, row) => sum + row.basis, 0);
 
+  const headLabel = (id: string) => heads.find((head) => head.id === id)?.label ?? id;
+  const missing: string[] = [];
   const shares = new Map<string, number>();
+  const unknownShares = new Set<string>();
   for (const share of doc.shares ?? []) {
     const source = sources.get(share.source);
     const total = source?.amounts[share.of];
-    if (!source) issue(`Source ${share.source} is not in the request, so nothing is taken from it.`);
+    if (source && total === null) {
+      unknownShares.add(share.source);
+      missing.push(`${source.label}: ${headLabel(share.of)}`);
+      issue(`${source.label}: its ${headLabel(share.of).toLowerCase()} was not given, so the share of its costs cannot be worked out. None of them is in the total cost.`);
+    } else if (!source) issue(`Source ${share.source} is not in the request, so nothing is taken from it.`);
     else if (!total) issue(`${source.label} has no ${share.of} to share by.`);
     shares.set(share.source, source && total ? share.amount / total : 0);
   }
-  const pools = new Map<string, Array<{ label: string; amount: number; source?: string; head?: string }>>();
+  const pools = new Map<string, Array<{ label: string; amount: number; source?: string; head?: string; missing?: boolean }>>();
   for (const pool of doc.pools ?? []) {
     pools.set(pool.head, pool.parts.map((part) => {
-      if ("amount" in part) return { label: part.label, amount: part.amount };
+      if ("amount" in part) {
+        if (part.amount !== null) return { label: part.label, amount: part.amount };
+        missing.push(part.label);
+        issue(`${part.label} was not given, so it is missing from the total cost.`);
+        return { label: part.label, amount: 0, missing: true };
+      }
       const source = sources.get(part.source);
       if (!source) issue(`${part.label}: source ${part.source} is not in the request.`);
       else if (!doc.shares?.some((share) => share.source === part.source)) issue(`${part.label}: the document has no share of ${source.label}.`);
+      if (source && typeof source.amounts[part.head] !== "number") {
+        missing.push(`${source.label}: ${part.label}`);
+        if (!unknownShares.has(part.source)) issue(`${part.label} for ${source.label} was not given, so it is missing from the total cost.`);
+        return { label: part.label, amount: 0, source: part.source, head: part.head, missing: true };
+      }
       return { label: part.label, amount: (source?.amounts[part.head] ?? 0) * (shares.get(part.source) ?? 0), source: part.source, head: part.head };
     }));
   }
@@ -387,9 +429,14 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   const rows: XlsxCellInput[][] = [];
   const set = (row: number, cells: XlsxCellInput[]) => { while (rows.length < row) rows.push([]); rows[row - 1] = cells; };
   const formats: XlsxNumberFormat[] = [];
+  const bold: string[] = ["A1:A2"];
+  const textRows: number[] = [1, 2];
+  const heading = (at: number) => { bold.push(`A${at}`); textRows.push(at); };
+  const boldRow = (at: number) => { bold.push(`A${at}:${letters(Math.max(rows[at - 1]!.length, 1) - 1)}${at}`); };
   let row = 1;
   set(row++, [request.title ?? "Cost allocation"]);
   set(row++, [doc.title ?? doc.name]);
+  const incompleteRow = missing.length ? row++ : undefined;
   const differs = heads.filter((head) => doc.costed?.[head.id] !== undefined && doc.costed[head.id] !== (head.costed !== false));
   const added = differs.filter((head) => isCosted(head, doc)).map((head) => head.label);
   const removed = differs.filter((head) => !isCosted(head, doc)).map((head) => head.label);
@@ -407,11 +454,13 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   const poolCell = new Map<string, string>();
   if ((doc.shares ?? []).length || (doc.pools ?? []).length) {
     set(row++, ["Shared costs", null, "Source total", "Share", "This document"]);
+    boldRow(row - 1);
     const sharedFirst = row;
     for (const share of doc.shares ?? []) {
       const source = sources.get(share.source);
       const r = row++;
-      set(r, [`Share of ${source?.label ?? share.source} (${share.of})`, null, source?.amounts[share.of] ?? null, f(`IF(C${r}=0,0,E${r}/C${r})`, shares.get(share.source) ?? 0), share.amount]);
+      const unknown = unknownShares.has(share.source);
+      set(r, [`Share of ${source?.label ?? share.source} (${share.of})`, null, unknown ? MISSING : source?.amounts[share.of] ?? null, f(unknown ? `IF(N(C${r})=0,0,E${r}/N(C${r}))` : `IF(C${r}=0,0,E${r}/C${r})`, shares.get(share.source) ?? 0), share.amount]);
       shareCell.set(share.source, `$D$${r}`);
       sourceCells.push({ source: share.source, head: share.of, cell: `$E$${r}`, amount: share.amount });
     }
@@ -423,13 +472,20 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
         if (part.source) {
           const source = sources.get(part.source);
           const share = shareCell.get(part.source);
-          set(r, [part.label, null, source?.amounts[part.head!] ?? null, share ? f(share, shares.get(part.source) ?? 0) : 0, f(`C${r}*D${r}`, part.amount)]);
+          set(r, [part.label, null, part.missing ? MISSING : source?.amounts[part.head!] ?? null, share ? f(share, shares.get(part.source) ?? 0) : 0, f(part.missing ? `N(C${r})*D${r}` : `C${r}*D${r}`, part.amount)]);
           sourceCells.push({ source: part.source, head: part.head!, cell: `$E$${r}`, amount: part.amount });
-        } else set(r, [part.label, null, null, null, part.amount]);
+        } else set(r, [part.label, null, null, null, part.missing ? MISSING : part.amount]);
       }
       const r = row++;
       set(r, [`${head.label} total`, null, null, null, first < r ? f(`SUM(E${first}:E${r - 1})`, poolTotal(pool.head)) : 0]);
       poolCell.set(pool.head, `$E$${r}`);
+    }
+    if (incompleteRow) {
+      const cells = `C${sharedFirst}:E${row - 1}`;
+      textRows.push(incompleteRow);
+      bold.push(`A${incompleteRow}`);
+      set(incompleteRow, [f(`IF(COUNTIF(${cells},"${MISSING}")>0,"NOT COMPLETE: "&COUNTIF(${cells},"${MISSING}")&" of the costs below not given, so the total cost is too low","")`,
+        `NOT COMPLETE: ${missing.length} of the costs below not given, so the total cost is too low`)]);
     }
     if (row > sharedFirst) formats.push({ range: `C${sharedFirst}:C${row - 1}`, format: AMOUNT }, { range: `D${sharedFirst}:D${row - 1}`, format: SHARE }, { range: `E${sharedFirst}:E${row - 1}`, format: AMOUNT });
     row += 1;
@@ -478,7 +534,9 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
   const groupRow = new Map(groups.map((group, index) => [group, groupFirst + index]));
   if (groups.length) {
     set(groupFirst - 2, ["Groups"]);
+    heading(groupFirst - 2);
     set(groupFirst - 1, ["Group", "Label", ...groupColumns.map((col) => col.label), "Quantity (expected)", "Quantity (lines)", ...groupHeads.map((head) => head.label), "Basis (lines)"]);
+    boldRow(groupFirst - 1);
     groups.forEach((group, index) => {
       const r = groupFirst + index;
       const mine = lines.filter((line) => line.group === group);
@@ -496,15 +554,18 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
       ...groupHeads.map((head) => sumG(`head:${head.id}`, groups.reduce((sum, group) => sum + (group.amounts[head.id] ?? 0), 0))),
       sumG("basis", [...groupBasis.values()].reduce((sum, basis) => sum + basis, 0)),
     ]);
+    boldRow(groupTotal);
     if (groupHeads.length) formats.push({ range: `${gc.get(`head:${groupHeads[0]!.id}`)}${groupFirst}:${gc.get(`head:${groupHeads[groupHeads.length - 1]!.id}`)}${groupTotal}`, format: AMOUNT });
     if (basisKind === "value") formats.push({ range: `${gc.get("basis")}${groupFirst}:${gc.get("basis")}${groupTotal}`, format: AMOUNT });
   }
 
   set(lineTitle, ["Lines"]);
+  heading(lineTitle);
   set(lineHead, ["Group", ...lineColumns.map((col) => col.label), "Quantity", "Unit price", "Purchase value",
     ...(basisKind === "value" ? [] : [typeof basisKind === "object" ? `Basis (${basisKind.field})` : "Basis (quantity)"]),
     ...rateFieldHeads.map((head) => `${head.label} rate`),
     ...lineHeads.map((head) => head.label), "Total cost", "Cost per unit", ...perUnitHeads.map((head) => `${head.label} per unit`)]);
+  boldRow(lineHead);
   computed.forEach((entry, index) => {
     const r = lineFirst + index;
     const c = (key: string) => `${lc.get(key)}${r}`;
@@ -564,19 +625,22 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
     ...lineHeads.map((head) => sumL(`head:${head.id}`, totals.amounts[head.id]!)),
     sumL("total", totals.totalCost), null, ...perUnitHeads.map(() => null),
   ]);
+  boldRow(lineTotal);
   formats.push({ range: `${lc.get("unitPrice")}${lineFirst}:${lc.get("purchase")}${lineTotal}`, format: AMOUNT });
   if (lineHeads.length) formats.push({ range: `${lc.get(`head:${lineHeads[0]!.id}`)}${lineFirst}:${lc.get(`head:${lineHeads[lineHeads.length - 1]!.id}`)}${lineTotal}`, format: AMOUNT });
   formats.push({ range: `${lc.get("total")}${lineFirst}:${lc.get("unit")}${lineTotal}`, format: AMOUNT });
   if (rateFieldHeads.length) formats.push({ range: `${lc.get(`rate:${rateFieldHeads[0]!.id}`)}${lineFirst}:${lc.get(`rate:${rateFieldHeads[rateFieldHeads.length - 1]!.id}`)}${lineLast}`, format: RATE });
   if (perUnitHeads.length) formats.push({ range: `${lc.get(`per:${perUnitHeads[0]!.id}`)}${lineFirst}:${lc.get(`per:${perUnitHeads[perUnitHeads.length - 1]!.id}`)}${lineLast}`, format: AMOUNT });
   const headTotalCell = new Map(lineHeads.map((head) => [head.id, { cell: `${sheetRef(doc.name)}!$${lc.get(`head:${head.id}`)}$${lineTotal}`, amount: totals.amounts[head.id]! }]));
+  const quantityTotalCell = { cell: `${sheetRef(doc.name)}!$${lc.get("quantity")}$${lineTotal}`, amount: totals.quantity };
   const purchaseTotalCell = { cell: `${sheetRef(doc.name)}!$${lc.get("purchase")}$${lineTotal}`, amount: totals.purchaseValue };
   const totalCostCell = { cell: `${sheetRef(doc.name)}!$${lc.get("total")}$${lineTotal}`, amount: totals.totalCost };
 
   return {
-    sheet: { name: doc.name, header: false, rows, formats },
+    sheet: { name: doc.name, header: false, rows, formats, bold, textRows },
     sourceCells: sourceCells.map((entry) => ({ ...entry, cell: `${sheetRef(doc.name)}!${entry.cell}` })),
     headTotalCell,
+    quantityTotalCell,
     purchaseTotalCell,
     totalCostCell,
     result: {
@@ -584,6 +648,7 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
       shares: Object.fromEntries(shares),
       pools: Object.fromEntries([...pools.keys()].map((head) => [head, money(poolTotal(head))])),
       poolParts: Object.fromEntries([...pools.entries()].map(([head, parts]) => [head, parts.map((part) => ({ ...part, amount: money(part.amount) }))])),
+      ...(missing.length ? { missing } : {}),
       lines: computed.map((entry) => ({
         ...(entry.line.group !== undefined ? { group: entry.line.group } : {}),
         fields: entry.line.fields ?? {},
@@ -607,13 +672,120 @@ function buildDocument(request: AllocationRequest, doc: Doc, issues: Issue[]): B
 /** Allocate and write the workbook. Exported for operations that build a request from their own inputs. */
 export async function allocateCosts(request: AllocationRequest, extraIssues: Issue[] = []): Promise<AllocationResult> {
   validate(request);
-  const issues: Issue[] = [...extraIssues];
+  const findings: Issue[] = (request.findings ?? []).map((found) => ({ ...(found.document ? { document: found.document } : {}), ...(found.source ? { source: found.source } : {}), message: found.message }));
+  const issues: Issue[] = [...findings, ...extraIssues];
   const built = request.documents.map((doc) => ({ doc, built: buildDocument(request, doc, issues) }));
 
-  // Checks sheet: the request's checks, then each source's balance.
+  // The issues can go first, but some are only found while the sheet is put together: it is put together twice then,
+  // the second time with the issues, now all known, above the tables.
+  const first = checksSheet(request, built, issues);
+  const { checks, sourceResults, carriedForward, costBuildUp } = first;
+  const checksOut = request.issuesFirst ? checksSheet(request, built, [...issues], issues).sheet : first.sheet;
+  const sheets = [
+    ...(request.summary ? [summarySheet(request, built, issues)] : []),
+    { ...checksOut, name: "Checks", header: false as const },
+    ...built.map((entry) => entry.built.sheet),
+  ];
+  const workbook = await writeXlsxWorkbook(sheets);
+  const { mkdir, writeFile } = await import("node:fs/promises");
+  const { dirname } = await import("node:path");
+  const { createHash } = await import("node:crypto");
+  await mkdir(dirname(request.path), { recursive: true });
+  await writeFile(request.path, workbook.bytes);
+  return {
+    path: request.path,
+    sha256: createHash("sha256").update(workbook.bytes).digest("hex"),
+    bytes: workbook.bytes.byteLength,
+    sheets: workbook.sheets,
+    documents: built.map((entry) => entry.built.result),
+    sources: sourceResults,
+    checks,
+    issues,
+    costBuildUp,
+    ...(carriedForward ? { carriedForward } : {}),
+  };
+}
+
+type BuiltDocument = { doc: Doc; built: Built };
+
+function issueRows(request: AllocationRequest, issues: Issue[]): XlsxCellInput[][] {
+  return [
+    ["Issues"],
+    [request.labels?.document ?? "Document", request.labels?.source ?? "Source", "Issue"],
+    ...(issues.length ? issues.map((issue) => [issue.document ?? null, issue.source ?? null, issue.message]) : [[null, null, "None"]]),
+  ];
+}
+
+/** The status of a document: a cost is missing, something needs a look, or all is in order. */
+function documentStatus(entry: BuiltDocument, issues: Issue[]): "INCOMPLETE" | "CHECK" | "OK" {
+  if (entry.built.result.missing?.length) return "INCOMPLETE";
+  return issues.some((issue) => issue.document === entry.doc.name) ? "CHECK" : "OK";
+}
+
+/** One row per document, every amount linked to the document's sheet. */
+function summarySheet(request: AllocationRequest, built: BuiltDocument[], issues: Issue[]) {
+  const label = request.labels?.document ?? "Document";
+  const fields = request.summary?.fields ?? [];
+  const heads = request.heads.filter((head) => head.inLines !== false);
+  const statuses = built.map((entry) => documentStatus(entry, issues));
+  const count = (status: string) => statuses.filter((value) => value === status).length;
+  const headers = [label, ...fields.map((field) => field.label), "Quantity", "Purchase value", ...heads.map((head) => head.label), "Total cost", "Issues", "Status"];
+  const rows: XlsxCellInput[][] = [
+    [request.title ?? "Cost allocation"],
+    [`${built.length} sheet${built.length === 1 ? "" : "s"}: ${count("OK")} in order, ${count("CHECK")} to check, ${count("INCOMPLETE")} with a cost missing. The Checks sheet lists ${issues.length === 1 ? "1 issue" : `${issues.length} issues`}.`],
+    [],
+    headers,
+  ];
+  const firstRow = rows.length + 1;
+  built.forEach((entry, index) => {
+    const { doc, built: sheet } = entry;
+    rows.push([
+      doc.name, ...fields.map((field) => doc.fields?.[field.field] ?? null),
+      f(sheet.quantityTotalCell.cell, sheet.quantityTotalCell.amount), f(sheet.purchaseTotalCell.cell, sheet.purchaseTotalCell.amount),
+      ...heads.map((head) => { const total = sheet.headTotalCell.get(head.id); return total ? f(total.cell, total.amount) : null; }),
+      f(sheet.totalCostCell.cell, sheet.totalCostCell.amount),
+      issues.filter((issue) => issue.document === doc.name).length, statuses[index]!,
+    ]);
+  });
+  const lastRow = rows.length;
+  const firstAmount = 1 + fields.length;
+  const totals = [
+    built.reduce((sum, entry) => sum + entry.built.quantityTotalCell.amount, 0),
+    built.reduce((sum, entry) => sum + entry.built.purchaseTotalCell.amount, 0),
+    ...heads.map((head) => built.reduce((sum, entry) => sum + (entry.built.headTotalCell.get(head.id)?.amount ?? 0), 0)),
+    built.reduce((sum, entry) => sum + entry.built.totalCostCell.amount, 0),
+  ];
+  rows.push(["Total", ...fields.map(() => null), ...totals.map((total, index) => { const col = letters(firstAmount + index); return f(`SUM(${col}${firstRow}:${col}${lastRow})`, total); })]);
+  const last = letters(headers.length - 1);
+  return {
+    name: "Summary", header: false as const, rows, textRows: [1, 2],
+    bold: ["A1", `A4:${last}4`, `A${rows.length}:${last}${rows.length}`],
+    formats: [{ range: `${letters(firstAmount + 1)}${firstRow}:${letters(firstAmount + totals.length - 1)}${rows.length}`, format: AMOUNT }],
+  };
+}
+
+/**
+ * The Checks sheet: the request's checks, each source's balance, the cost carried forward and each document's total as
+ * the sum of its parts, then the issues, or the issues given in `above` first. Issues found on the way go to `issues`.
+ */
+function checksSheet(request: AllocationRequest, built: BuiltDocument[], issues: Issue[], above?: Issue[]) {
+  const documentLabel = request.labels?.document ?? "Document";
+  const sourceLabel = request.labels?.source ?? "Source";
   const rows: XlsxCellInput[][] = [[request.title ?? "Cost allocation"], ["Checks"], []];
+  const bold: string[] = ["A1:A2"];
+  const textRows: number[] = [1, 2];
+  const heading = () => { bold.push(`A${rows.length}`); textRows.push(rows.length); };
+  const boldRow = () => { bold.push(`A${rows.length}:${letters(rows[rows.length - 1]!.length - 1)}${rows.length}`); };
+  if (above) {
+    const [title, columns, ...list] = issueRows(request, above);
+    rows.push(title!); heading();
+    rows.push(columns!); boldRow();
+    for (const row of list) { rows.push(row); textRows.push(rows.length); }
+    rows.push([]);
+  }
   const checks: AllocationResult["checks"] = [];
-  rows.push(["Document", "Check", "Actual", "Expected", "Status", "Explained", "Explained by"]);
+  rows.push([documentLabel, "Check", "Actual", "Expected", "Status", "Explained", "Explained by"]);
+  boldRow();
   const checksFirst = rows.length + 1;
   const checkFormats: XlsxNumberFormat[] = [];
   for (const { doc, built: sheet } of built) {
@@ -649,23 +821,30 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
   if (rows.length >= checksFirst) checkFormats.push({ range: `C${checksFirst}:D${rows.length}`, format: AMOUNT }, { range: `F${checksFirst}:F${rows.length}`, format: AMOUNT });
   const sourceResults: AllocationResult["sources"] = [];
   if (request.sources?.length) {
-    rows.push([], ["Source", "Head", "Total", "Allocated before", "This workbook", "Remaining", "Status"]);
+    rows.push([], [sourceLabel, "Head", "Total", "Allocated before", "This workbook", "Remaining", "Status"]);
+    boldRow();
     const sourcesFirst = rows.length + 1;
     for (const source of request.sources) {
       const headsOut: AllocationResult["sources"][number]["heads"] = {};
+      const notGiven: string[] = [];
       for (const [head, total] of Object.entries(source.amounts)) {
         const r = rows.length + 1;
         const before = source.allocatedBefore?.[head] ?? 0;
         const cells = built.flatMap((entry) => entry.built.sourceCells.filter((cell) => cell.source === source.id && cell.head === head));
         const used = cells.reduce((sum, cell) => sum + cell.amount, 0);
-        const remaining = total - before - used;
+        const remaining = (total ?? 0) - before - used;
         const label = request.heads.find((candidate) => candidate.id === head)?.label ?? head;
+        if (total === null) {
+          notGiven.push(head);
+          rows.push([source.label, label, MISSING, before, null, null, MISSING]);
+          continue;
+        }
         if (remaining < -1) issues.push({ source: source.id, message: `${source.label}, ${label}: ${fmt(before + used)} allocated, more than its total of ${fmt(total)}.` });
         rows.push([source.label, label, total, before, cells.length ? f(cells.map((cell) => cell.cell).join("+"), used) : 0,
           f(`C${r}-D${r}-E${r}`, remaining), f(`IF(F${r}<-1,"OVER-ALLOCATED","OK")`, remaining < -1 ? "OVER-ALLOCATED" : "OK")]);
         headsOut[head] = { total: money(total), allocatedBefore: money(before), thisWorkbook: money(used), remaining: money(remaining) };
       }
-      sourceResults.push({ id: source.id, heads: headsOut });
+      sourceResults.push({ id: source.id, heads: headsOut, ...(notGiven.length ? { missing: notGiven } : {}) });
     }
     if (rows.length >= sourcesFirst) checkFormats.push({ range: `C${sourcesFirst}:F${rows.length}`, format: AMOUNT });
   }
@@ -678,6 +857,9 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
     const held = request.carriedForwardIn;
     rows.push([], [held ? `Cost carried forward in ${held}` : "Cost carried forward (not yet allocated)"],
       ["Head", null, "At the start", "Taken by this workbook", "Carried forward"]);
+    boldRow();
+    bold.push(`A${rows.length - 1}`);
+    textRows.push(rows.length - 1);
     const first = rows.length + 1;
     const headsOut: NonNullable<AllocationResult["carriedForward"]>["heads"] = {};
     for (const head of costHeads) {
@@ -686,12 +868,14 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
       const opening = of.reduce((sum, entry) => sum + entry.total - entry.allocatedBefore, 0);
       const taken = of.reduce((sum, entry) => sum + entry.thisWorkbook, 0);
       const r = rows.length + 1;
-      rows.push([label, null, money(opening), money(taken), f(`C${r}-D${r}`, money(opening - taken))]);
+      const without = sourceResults.filter((source) => source.missing?.includes(head)).length;
+      rows.push([label, without ? `without ${without} not given` : null, money(opening), money(taken), f(`C${r}-D${r}`, money(opening - taken))]);
       headsOut[head] = { opening: money(opening), thisWorkbook: money(taken), closing: money(opening - taken) };
     }
     const last = rows.length;
     const total = Object.values(headsOut).reduce((acc, entry) => ({ opening: acc.opening + entry.opening, thisWorkbook: acc.thisWorkbook + entry.thisWorkbook, closing: acc.closing + entry.closing }), { opening: 0, thisWorkbook: 0, closing: 0 });
     rows.push(["Total", null, f(`SUM(C${first}:C${last})`, money(total.opening)), f(`SUM(D${first}:D${last})`, money(total.thisWorkbook)), f(`SUM(E${first}:E${last})`, money(total.closing))]);
+    boldRow();
     checkFormats.push({ range: `C${first}:E${rows.length}`, format: AMOUNT });
     carriedForward = { ...(held ? { heldIn: held } : {}), heads: headsOut, total: { opening: money(total.opening), thisWorkbook: money(total.thisWorkbook), closing: money(total.closing) } };
   }
@@ -699,7 +883,10 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
   // a column when any document costs it; a document that does not leaves the cell empty. The total is the sum of the
   // row and is tied to the document sheet's own total, so an edit to a sheet that breaks the sum shows here.
   const partHeads = request.heads.filter((head) => request.documents.some((doc) => isCosted(head, doc)));
-  rows.push([], ["Total cost by document"], ["Document", "Purchase value", ...partHeads.map((head) => head.label), "Total cost", "Total on the sheet", "Status"]);
+  rows.push([], [`Total cost by ${documentLabel.toLowerCase()}`], [documentLabel, "Purchase value", ...partHeads.map((head) => head.label), "Total cost", "Total on the sheet", "Status"]);
+  boldRow();
+  bold.push(`A${rows.length - 1}`);
+  textRows.push(rows.length - 1);
   const buildFirst = rows.length + 1;
   const sumCol = letters(partHeads.length + 1);
   const totalCol = letters(partHeads.length + 2);
@@ -711,12 +898,13 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
     const sum = sheet.purchaseTotalCell.amount + parts.reduce((acc, part) => acc + (part?.amount ?? 0), 0);
     // Compared before rounding: two sums that differ only in the order of adding can land either side of a half cent,
     // and rounded separately they would look a cent (plus floating-point noise) apart.
-    const status = Math.abs(sum - sheet.totalCostCell.amount) <= 0.01 ? "OK" : "CHECK";
+    const good = sheet.result.missing?.length ? "INCOMPLETE" as const : "OK" as const;
+    const status = Math.abs(sum - sheet.totalCostCell.amount) <= 0.01 ? good : "CHECK";
     if (status === "CHECK") issues.push({ document: doc.name, message: `Total cost ${fmt(sheet.totalCostCell.amount)} is not the sum of its parts, ${fmt(sum)}.` });
     rows.push([doc.name, f(sheet.purchaseTotalCell.cell, sheet.purchaseTotalCell.amount),
       ...parts.map((part) => (part ? f(part.cell, part.amount) : null)),
       f(`SUM(B${r}:${sumCol}${r})`, money(sum)), f(sheet.totalCostCell.cell, sheet.totalCostCell.amount),
-      f(`IF(ABS(${totalCol}${r}-${sheetCol}${r})<=0.01,"OK","CHECK")`, status)]);
+      f(`IF(ABS(${totalCol}${r}-${sheetCol}${r})<=0.01,"${good}","CHECK")`, status)]);
     costBuildUp.push({
       document: doc.name,
       purchaseValue: money(sheet.purchaseTotalCell.amount),
@@ -733,34 +921,21 @@ export async function allocateCosts(request: AllocationRequest, extraIssues: Iss
       : costBuildUp.reduce((acc, entry) => acc + entry.totalCost, 0);
     return f(`SUM(${col}${buildFirst}:${col}${buildLast})`, money(amount));
   })]);
+  boldRow();
   checkFormats.push({ range: `B${buildFirst}:${sheetCol}${rows.length}`, format: AMOUNT });
-  rows.push([], ["Issues"], ["Document", "Source", "Issue"], ...issues.map((issue) => [issue.document ?? null, issue.source ?? null, issue.message]));
-  if (!issues.length) rows.push([null, null, "None"]);
-
-  const workbook = await writeXlsxWorkbook([{ name: "Checks", header: false, rows, formats: checkFormats }, ...built.map((entry) => entry.built.sheet)]);
-  const { mkdir, writeFile } = await import("node:fs/promises");
-  const { dirname } = await import("node:path");
-  const { createHash } = await import("node:crypto");
-  await mkdir(dirname(request.path), { recursive: true });
-  await writeFile(request.path, workbook.bytes);
-  return {
-    path: request.path,
-    sha256: createHash("sha256").update(workbook.bytes).digest("hex"),
-    bytes: workbook.bytes.byteLength,
-    sheets: workbook.sheets,
-    documents: built.map((entry) => entry.built.result),
-    sources: sourceResults,
-    checks,
-    issues,
-    costBuildUp,
-    ...(carriedForward ? { carriedForward } : {}),
-  };
+  if (!above) {
+    const [title, columns, ...list] = issueRows(request, issues);
+    rows.push([], title!); heading();
+    rows.push(columns!); boldRow();
+    for (const row of list) { rows.push(row); textRows.push(rows.length); }
+  }
+  return { sheet: { rows, formats: checkFormats, bold, textRows }, checks, sourceResults, carriedForward, costBuildUp };
 }
 
 export const allocateCostsTool = defineFinanceTool({
   name: "costing.allocate",
   title: "Allocate costs to lines (rules as data)",
-  description: "Allocate costs to lines and write a formula workbook with a Checks sheet. The request is data: heads (group amounts spread within a group of lines, pools spread over a document, sums of heads, rate heads that are a rate times another head on the line with one rate or a rate per line such as a product master's duty rate; costed or shown only), shared sources documents take a share of (by one source head), pools made of fixed amounts and source shares, groups with amounts and expected quantities, lines with quantity, unit price and display fields, the spreading basis (purchase value, quantity or a numeric line field) and checks (a figure, or the total of one or more heads, against what it should equal, with known differences named in explained). columns.perUnit adds per-unit columns for chosen heads. A document can cost a head differently from the rest (costed: a tax recovered as input credit, costed on a sample bill where it is not). carriedForwardIn names where cost not yet allocated is held (for example prepaid); the Checks sheet then shows the source cost at the start, taken by this workbook and carried forward. The Checks sheet also gives each document's total cost as the sum of its parts (purchase value and each costed head, the amounts its purchase entry carries), tied to the document's sheet. A document can set its own basis (free samples at a unit price of 0 are spread by quantity). Used for import landed cost, freight and overhead re-charges, or any spread of costs over items. Returns per-line costs, source balances, the cost build-up per document, the cost carried forward, check results and issues.",
+  description: "Allocate costs to lines and write a formula workbook with a Checks sheet. The request is data: heads (group amounts spread within a group of lines, pools spread over a document, sums of heads, rate heads that are a rate times another head on the line with one rate or a rate per line such as a product master's duty rate; costed or shown only), shared sources documents take a share of (by one source head), pools made of fixed amounts and source shares, groups with amounts and expected quantities, lines with quantity, unit price and display fields, the spreading basis (purchase value, quantity or a numeric line field) and checks (a figure, or the total of one or more heads, against what it should equal, with known differences named in explained). columns.perUnit adds per-unit columns for chosen heads. A document can cost a head differently from the rest (costed: a tax recovered as input credit, costed on a sample bill where it is not). carriedForwardIn names where cost not yet allocated is held (for example prepaid); the Checks sheet then shows the source cost at the start, taken by this workbook and carried forward. The Checks sheet also gives each document's total cost as the sum of its parts (purchase value and each costed head, the amounts its purchase entry carries), tied to the document's sheet. A document can set its own basis (free samples at a unit price of 0 are spread by quantity). A cost not known yet is given as null, not 0: it is marked MISSING, the document INCOMPLETE, and an issue says so. findings adds what was found while preparing the request to the issues, issuesFirst lists the issues at the top of Checks, summary adds a first sheet with one row per document, labels names documents and sources in the user's words. Used for import landed cost, freight and overhead re-charges, or any spread of costs over items. Returns per-line costs, source balances, the cost build-up per document, the cost carried forward, check results and issues.",
   category: "calculation",
   sideEffect: "artifact",
   inputSchema: allocationRequestSchema,
