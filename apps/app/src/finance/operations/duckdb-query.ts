@@ -167,13 +167,30 @@ function columnLineage(statement: string, tables: ParquetTable[], outputColumns:
   return result;
 }
 
+/** The named columns, parsed from the JSON text they hold. */
+function withJsonColumns(row: Record<string, unknown>, columns: string[]): Record<string, unknown> {
+  const out = { ...row };
+  for (const column of columns) {
+    if (!(column in row)) throw new Error(`json names column "${column}", which the query does not return.`);
+    const text = row[column];
+    if (text === null) continue;
+    try {
+      if (typeof text !== "string") throw new Error("not text");
+      out[column] = JSON.parse(text);
+    } catch {
+      throw new Error(`json names column "${column}", but it holds ${JSON.stringify(text)?.slice(0, 80)}, which is not JSON text.`);
+    }
+  }
+  return out;
+}
+
 export const queryDuckdbTool = defineFinanceTool({
   name: "query.duckdb",
   title: "Query a snapshot with DuckDB",
-  description: "Run one read-only SELECT/WITH against a snapshot's Parquet tables. Returns the query hash, snapshot manifest hash, columns, rows, and row/column lineage.",
+  description: "Run one read-only SELECT/WITH against a snapshot's Parquet tables. Returns the query hash, snapshot manifest hash, columns, rows, and row/column lineage. Columns named in json hold JSON text built in the query (json_object, json_group_array) and come back as data, so a query can return nested input for a later step.",
   category: "data",
   sideEffect: "read",
-  inputSchema: z.object({ snapshotId: z.string().min(1), sql: z.string().min(1), limit: z.number().int().positive().max(50_000).optional() }),
+  inputSchema: z.object({ snapshotId: z.string().min(1), sql: z.string().min(1), limit: z.number().int().positive().max(50_000).optional(), json: z.array(z.string().min(1)).optional() }),
   outputSchema: z.object({
     snapshotId: z.string(), queryHash: z.string(), manifestHash: z.string(),
     parquetFiles: z.array(z.object({ table: z.string(), file: z.string(), sha256: z.string(), rows: z.number() })),
@@ -222,7 +239,8 @@ export const queryDuckdbTool = defineFinanceTool({
       // result is never pulled into memory whole.
       const result = await connection.runAndReadUntil(statement, limit + 1);
       const rawRows = (await result.getRowObjects() as Array<Record<string, unknown>>).slice(0, limit + 1).map((row) => normalize(row) as Record<string, unknown>);
-      const rows = rawRows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== HIDDEN_ROW_COLUMN)));
+      const plainRows = rawRows.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== HIDDEN_ROW_COLUMN)));
+      const rows = input.json?.length ? plainRows.map((row) => withJsonColumns(row, input.json!)) : plainRows;
       const manifest = await readFile(join(dataRoot(), "snapshots", input.snapshotId, "manifest.json"));
       const manifestHash = createHash("sha256").update(manifest).digest("hex");
       const usedTables = tables.filter((table) => referencedTables(statement).includes(table.table));
