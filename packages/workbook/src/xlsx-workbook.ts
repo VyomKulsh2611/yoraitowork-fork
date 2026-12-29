@@ -30,8 +30,9 @@ import {
 // (an order export, a gateway settlement report) runs past any fixed count. Memory stays bounded by the
 // package byte limits in ooxml-package.ts (compressed size, per-entry and total inflated size, compression
 // ratio), and each sheet by Excel's own row and column maximums.
-export const XLSX_MAX_SHEETS = 64;
-export const XLSX_WRITE_MAX_SHEETS = 32;
+export const XLSX_MAX_SHEETS = 256;
+// One sheet per document of a month (shipments, branches, employees) goes well past a few dozen.
+export const XLSX_WRITE_MAX_SHEETS = 256;
 const EXCEL_MAX_ROWS = 1_048_576;
 const EXCEL_MAX_COLUMNS = 16_384;
 const SHEET_NAME_MAX_CHARS = 31;
