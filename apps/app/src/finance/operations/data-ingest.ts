@@ -19,6 +19,8 @@ export const dataIngestTool = defineFinanceTool({
       label: z.string().min(1).max(200).optional(),
       /** Excel only: sheet name or 0-based position (default: first sheet). List a workbook once per sheet to load several. */
       sheet: z.union([z.string().min(1), z.number().int().nonnegative()]).optional(),
+      /** Excel only, instead of sheet: a pattern for the names of the visible sheets to stack into one table (a sheet per document, same headings). A _sheet column holds each row's sheet name. */
+      sheetsLike: z.string().min(1).max(200).optional(),
       /** Excel only: 1-based header row, or "auto" to skip title rows (default: row 1). */
       headerRow: z.union([z.literal("auto"), z.number().int().positive()]).optional(),
       /** Text files only: the encoding when it is not UTF-8, e.g. "windows-1252" (what Excel's "CSV" saves). */
@@ -33,6 +35,7 @@ export const dataIngestTool = defineFinanceTool({
       table: z.string(), file: z.string(), parquetHash: z.string(), rows: z.number().int().nonnegative(),
       columns: z.array(z.object({ name: z.string(), type: z.string() })),
       sheet: z.string().optional(),
+      sheets: z.array(z.string()).optional(),
       skippedSheets: z.array(z.string()).optional(),
       header: z.object({ row: z.number().int().positive(), skippedRows: z.number().int().nonnegative(), skippedSha256: z.string().optional() }).optional(),
       encoding: z.string().optional(),
@@ -58,15 +61,17 @@ export const dataIngestTool = defineFinanceTool({
       const result = await dataParquetTool.run({
         snapshotId: snapshot.snapshotId, file, table,
         ...(source.sheet !== undefined ? { sheet: source.sheet } : {}),
+        ...(source.sheetsLike !== undefined ? { sheetsLike: source.sheetsLike } : {}),
         ...(source.headerRow !== undefined ? { headerRow: source.headerRow } : {}),
         ...(source.encoding ? { encoding: source.encoding } : {}),
       }) as {
         parquetPath: string; parquetHash: string; rows: number; columns: Array<{ name: string; type: string }>;
-        sheet?: string; skippedSheets?: string[]; header?: { row: number; skippedRows: number; skippedSha256?: string }; encoding?: string;
+        sheet?: string; sheets?: string[]; skippedSheets?: string[]; header?: { row: number; skippedRows: number; skippedSha256?: string }; encoding?: string;
       };
       parquet.push({
         table, file, parquetHash: result.parquetHash, rows: result.rows, columns: result.columns,
         ...(result.sheet !== undefined ? { sheet: result.sheet } : {}),
+        ...(result.sheets ? { sheets: result.sheets } : {}),
         ...(result.skippedSheets ? { skippedSheets: result.skippedSheets } : {}),
         ...(result.header ? { header: result.header } : {}),
         ...(result.encoding ? { encoding: result.encoding } : {}),

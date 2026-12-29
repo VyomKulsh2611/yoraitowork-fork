@@ -8,7 +8,7 @@ function dataRoot(): string { return process.env.YORAITO_DATA_DIR?.trim() || "da
 export const dataRecordsTool = defineFinanceTool({
   name: "data.records",
   title: "Snapshot connector records",
-  description: "Turn arrays of connector or analysis records into an immutable snapshot and Parquet tables without writing an intermediate file by hand.",
+  description: "Turn arrays of connector or analysis records into an immutable snapshot and Parquet tables without writing an intermediate file by hand. Name nested fields that differ from record to record (the data read from different documents) in json: they are kept as JSON text, to be read in SQL with the JSON functions (column->>'$.a.b').",
   category: "data",
   sideEffect: "artifact",
   inputSchema: z.object({
@@ -17,9 +17,13 @@ export const dataRecordsTool = defineFinanceTool({
     period: z.string().max(40).optional(),
     tables: z.array(z.object({
       table: z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/),
-      records: z.array(z.record(z.string(), z.unknown())).min(1),
+      records: z.array(z.record(z.string(), z.unknown())),
+      /** Columns the table always has. A record without one gets null, and the table loads even when there are no records (a sheet nobody filled in). */
+      columns: z.array(z.string().min(1)).min(1).optional(),
+      /** Fields kept as JSON text instead of a typed nested column, whose shape and types would be guessed from the records at hand. */
+      json: z.array(z.string().min(1)).optional(),
       filename: z.string().regex(/^[a-zA-Z0-9_.-]{1,120}$/).optional(),
-    })).min(1),
+    }).refine((entry) => entry.records.length > 0 || Boolean(entry.columns), { message: "There are no records, so name the table's columns.", path: ["records"] })).min(1),
   }),
   outputSchema: z.object({
     snapshotId: z.string(),
@@ -37,9 +41,20 @@ export const dataRecordsTool = defineFinanceTool({
     const dir = await mkdtemp(join(tmpdir(), "yoraito-records-"));
     try {
       const sources = await Promise.all(input.tables.map(async (entry, index) => {
-        const filename = entry.filename ?? `${String(index + 1).padStart(2, "0")}-${entry.table}.json`;
+        const empty = entry.records.length === 0;
+        const filename = empty ? `${String(index + 1).padStart(2, "0")}-${entry.table}.csv` : entry.filename ?? `${String(index + 1).padStart(2, "0")}-${entry.table}.json`;
         const path = join(dir, filename);
-        await writeFile(path, JSON.stringify(entry.records));
+        if (empty) {
+          // No records say nothing about their columns, so the table is a CSV file with only its heading row.
+          await writeFile(path, `${entry.columns!.map((column) => `"${column.replace(/"/g, '""')}"`).join(",")}\n`);
+          return path;
+        }
+        const json = entry.json ?? [];
+        const absent = Object.fromEntries((entry.columns ?? []).map((column) => [column, null]));
+        const records = json.length || entry.columns
+          ? entry.records.map((record) => ({ ...absent, ...record, ...Object.fromEntries(json.map((field) => [field, record[field] === undefined || record[field] === null ? null : JSON.stringify(record[field])])) }))
+          : entry.records;
+        await writeFile(path, JSON.stringify(records));
         return path;
       }));
       const snapshot = await dataSnapshotTool.run({

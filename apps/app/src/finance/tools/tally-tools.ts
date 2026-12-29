@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { readTallyCollection, TALLY_COLLECTIONS, tallyConfigFromEnv, writeTallyVoucher } from "../connectors/tally/client";
+import { checkTally, readTallyCollection, TALLY_COLLECTIONS, tallyConfigFromEnv, writeTallyVoucher } from "../connectors/tally/client";
 import { defineFinanceTool } from "./registry";
 
 const batchSchema = z.object({
@@ -66,7 +66,7 @@ const tallyRead = defineFinanceTool({
 const tallyHealth = defineFinanceTool({
   name: "connector.tally.health",
   title: "Check Tally",
-  description: "Read the Tally company list as a health check. Read-only and never writes.",
+  description: "Read the companies open in TallyPrime and check that the configured one is among them. Read-only and never writes.",
   category: "statements",
   sideEffect: "network",
   exposure: "internal",
@@ -75,9 +75,8 @@ const tallyHealth = defineFinanceTool({
   async run() {
     const started = Date.now();
     try {
-      const config = tallyConfigFromEnv();
-      const result = await readTallyCollection({ collection: "companies" });
-      return { ok: true, company: config.company, latencyMs: Date.now() - started, records: result.records.length };
+      const found = await checkTally();
+      return { ok: true, company: found.company, latencyMs: Date.now() - started, records: found.companies };
     } catch (error) {
       return { ok: false, company: process.env.YORAITO_TALLY_COMPANY ?? "", latencyMs: Date.now() - started, records: 0, error: error instanceof Error ? error.message : String(error) };
     }

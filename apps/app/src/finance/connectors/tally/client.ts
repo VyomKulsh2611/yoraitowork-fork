@@ -259,12 +259,23 @@ function stockItemsXml(line: TallyVoucherLine): string {
   return (line.items ?? []).map((item) => `<INVENTORYALLOCATIONS.LIST><STOCKITEMNAME>${escapeXml(item.item)}</STOCKITEMNAME><ISDEEMEDPOSITIVE>${side}</ISDEEMEDPOSITIVE>${item.rate !== undefined ? `<RATE>${item.rate}${item.unit ? `/${escapeXml(item.unit)}` : ""}</RATE>` : ""}<AMOUNT>${(sign * item.amount).toFixed(2)}</AMOUNT>${quantity(item.quantity, item.unit)}${(item.batches ?? []).map((batch) => `<BATCHALLOCATIONS.LIST>${batch.godown ? `<GODOWNNAME>${escapeXml(batch.godown)}</GODOWNNAME>` : ""}<BATCHNAME>${escapeXml(batch.batch)}</BATCHNAME><AMOUNT>${(sign * batch.amount).toFixed(2)}</AMOUNT>${quantity(batch.quantity, item.unit)}</BATCHALLOCATIONS.LIST>`).join("")}</INVENTORYALLOCATIONS.LIST>`).join("");
 }
 
-/** The Tally import XML of one voucher: what file mode writes to the outbox. */
+/**
+ * The Tally import XML of one voucher: what file mode writes to the outbox. The voucher itself has the shape
+ * yoraito-core posts, which TallyPrime 7.2 took: the date as YYYYMMDD, the voucher type by name, and a debit as a
+ * negative amount that is deemed positive.
+ */
 export function buildTallyVoucherImport(input: { company: string; voucher: TallyVoucher; idempotencyKey: string }): string {
-  const lines = input.voucher.lines.map((line) => `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${escapeXml(line.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${line.isDeemedPositive ? "Yes" : "No"}</ISDEEMEDPOSITIVE><AMOUNT>${line.amount.toFixed(2)}</AMOUNT>${line.narration ? `<NARRATION>${escapeXml(line.narration)}</NARRATION>` : ""}${stockItemsXml(line)}</ALLLEDGERENTRIES.LIST>`).join("");
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.voucher.date.trim());
+  const date = iso ? `${iso[1]}${iso[2]}${iso[3]}` : input.voucher.date.trim();
+  if (!/^\d{8}$/.test(date)) throw new Error(`Tally rejected the voucher: its date "${input.voucher.date}" is not a date Tally can read; give it as YYYY-MM-DD. Nothing was written.`);
+  const lines = input.voucher.lines.map((entry) => {
+    const line = { ...entry, isDeemedPositive: entry.isDeemedPositive ?? entry.amount < 0 };
+    return `<ALLLEDGERENTRIES.LIST><LEDGERNAME>${escapeXml(line.ledger)}</LEDGERNAME><ISDEEMEDPOSITIVE>${line.isDeemedPositive ? "Yes" : "No"}</ISDEEMEDPOSITIVE><AMOUNT>${line.amount.toFixed(2)}</AMOUNT>${line.narration ? `<NARRATION>${escapeXml(line.narration)}</NARRATION>` : ""}${stockItemsXml(line)}</ALLLEDGERENTRIES.LIST>`;
+  }).join("");
   const optional = input.voucher.optional === false ? "" : `<ISOPTIONAL>Yes</ISOPTIONAL>`;
   const reference = input.voucher.reference ?? input.idempotencyKey;
-  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${escapeXml(input.company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA><TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${escapeXml(input.voucher.voucherType)}" ACTION="Create" OBJVIEW="Invoice Voucher View">${optional}<DATE>${escapeXml(input.voucher.date)}</DATE><NARRATION>${escapeXml(input.voucher.narration)}</NARRATION><REFERENCE>${escapeXml(reference)}</REFERENCE>${input.voucher.partyLedger ? `<PARTYLEDGERNAME>${escapeXml(input.voucher.partyLedger)}</PARTYLEDGERNAME>` : ""}${lines}</VOUCHER></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
+  const type = escapeXml(input.voucher.voucherType);
+  return `<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Import Data</TALLYREQUEST></HEADER><BODY><IMPORTDATA><REQUESTDESC><REPORTNAME>Vouchers</REPORTNAME><STATICVARIABLES><SVCURRENTCOMPANY>${escapeXml(input.company)}</SVCURRENTCOMPANY></STATICVARIABLES></REQUESTDESC><REQUESTDATA><TALLYMESSAGE xmlns:UDF="TallyUDF"><VOUCHER VCHTYPE="${type}" ACTION="Create"><DATE>${date}</DATE><VOUCHERTYPENAME>${type}</VOUCHERTYPENAME>${optional}<NARRATION>${escapeXml(input.voucher.narration)}</NARRATION><REFERENCE>${escapeXml(reference)}</REFERENCE>${input.voucher.partyLedger ? `<PARTYLEDGERNAME>${escapeXml(input.voucher.partyLedger)}</PARTYLEDGERNAME>` : ""}${lines}</VOUCHER></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>`;
 }
 
 function flattenTallyObjects(value: unknown, collection: string): TallyRecord[] {
@@ -320,11 +331,14 @@ export async function writeTallyVoucher(input: { voucher: TallyVoucher; idempote
   if (posted[key]) return { ...posted[key]!, duplicate: true };
   const stockProblem = tallyStockItemsProblem(input.voucher);
   if (stockProblem) throw new Error(`Tally rejected the voucher: ${stockProblem} Nothing was sent.`);
-  const xml = buildTallyVoucherImport({ company: config.company, voucher: input.voucher, idempotencyKey: key });
   if (config.mode === "file") {
     if (!config.outboxDir) throw new Error("Tally file mode needs an outbox folder for voucher XML.");
+    const xml = buildTallyVoucherImport({ company: config.company, voucher: input.voucher, idempotencyKey: key });
     await mkdir(config.outboxDir, { recursive: true });
-    const path = join(config.outboxDir, `${key}.xml`);
+    // A key such as "stock-cost:Doc:Duty:2026-11-30" holds characters Windows does not take in a file name. The hash
+    // keeps two keys that clean up to the same name from sharing a file.
+    const clean = key.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, "-");
+    const path = join(config.outboxDir, clean === key ? `${key}.xml` : `${clean}-${createHash("sha256").update(key).digest("hex").slice(0, 8)}.xml`);
     await writeFile(path, xml);
     const result: TallyWriteResult = { ok: true, duplicate: false, idempotencyKey: key, mode: "file", path };
     posted[key] = result;
@@ -517,7 +531,10 @@ async function startServer(config: TallyConfig): Promise<Client> {
   try {
     await client.connect(transport);
   } catch (error) {
-    throw new TallyConnectError(`Could not start the Tally connector (${command}). This install has no bundled connector: install yoraito-core with its mcp extra so that yoraito-tally-mcp is on the PATH, set YORAITO_TALLY_MCP_COMMAND, or use file mode. ${error instanceof Error ? error.message : String(error)}`);
+    const why = error instanceof Error ? error.message : String(error);
+    throw new TallyConnectError(process.env.YORAITO_TALLY_BUNDLED_COMMAND?.trim()
+      ? `Could not start the Tally connector (${command}). ${why}`
+      : `This installation of YoraitoWork came without the Tally connector, the small program that talks to TallyPrime, so nothing could be read. Ask whoever set up YoraitoWork for an installer that includes it, or use Mode file with files exported from Tally. (For the person who set it up: could not start ${command}; put the connector in the app's resources/tally-connector folder, or install yoraito-core with its mcp extra. ${why})`);
   }
   return client;
 }
@@ -536,6 +553,32 @@ export async function callTallyTool(name: string, args: Record<string, unknown>,
   } finally {
     if (!connectOverride) await client.close().catch(() => undefined);
   }
+}
+
+/** A company name without what people cannot see or type: case, repeated or special spaces, and the different dashes. */
+function plainCompanyName(name: string): string {
+  return name.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\p{Pd}/gu, "-").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/**
+ * Why the configured company cannot be read, or null when it is open in TallyPrime. Listing the companies works
+ * whatever name is saved, so without this a check passed with a wrong name and the first flow failed instead.
+ */
+export function tallyCompanyProblem(company: string, open: TallyRecord[]): string | null {
+  const names = open.map((record) => String(record.name ?? "").trim()).filter(Boolean);
+  if (!names.length) return "TallyPrime is running but no company is open in it. Open the company in TallyPrime, then check again.";
+  if (names.includes(company)) return null;
+  const same = names.filter((name) => plainCompanyName(name) === plainCompanyName(company));
+  if (same.length === 1) return null;
+  return `The company "${company}" is not open in TallyPrime. Open now: ${names.map((name) => `"${name}"`).join(", ")}. Open the company in TallyPrime, or copy its name exactly as shown here into Company.`;
+}
+
+/** Read the companies open in TallyPrime and make sure the configured one is among them. File mode only reads its folder. */
+export async function checkTally(config: TallyConfig = tallyConfigFromEnv()): Promise<{ company: string; companies: number }> {
+  const open = (await readTallyCollection({ collection: "companies", config })).records;
+  const problem = config.mode === "file" ? null : tallyCompanyProblem(config.company, open);
+  if (problem) throw new Error(problem);
+  return { company: config.company, companies: open.length };
 }
 
 async function readThroughCore(input: { collection: string; from?: string; to?: string; items?: string[] }, config: TallyConfig): Promise<TallyReadResult> {

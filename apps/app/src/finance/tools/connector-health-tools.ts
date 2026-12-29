@@ -2,7 +2,7 @@ import { z } from "zod";
 import { avalaraConfigFromEnv, createAvalaraClient } from "../connectors/avalara/client";
 import { readBusinessCentral } from "../connectors/businesscentral/client";
 import { connectorIds } from "../connectors/credentials";
-import { readTallyCollection } from "../connectors/tally/client";
+import { checkTally } from "../connectors/tally/client";
 import { createCloudClient } from "../connectors/cloud/client";
 import { createGustoClient, gustoConfigFromEnv } from "../connectors/gusto/client";
 import { createPlaidClient, plaidConfigFromEnv } from "../connectors/plaid/client";
@@ -26,7 +26,7 @@ const connectorHealth = defineFinanceTool({
       else if (input.id === "gusto") detail = await createGustoClient(gustoConfigFromEnv()).listEmployees();
       else if (input.id === "plaid") detail = await createPlaidClient(plaidConfigFromEnv()).accounts();
       else if (input.id === "avalara") detail = await createAvalaraClient(avalaraConfigFromEnv()).ping();
-      else if (input.id === "tally") detail = { companies: (await readTallyCollection({ collection: "companies" })).records.length };
+      else if (input.id === "tally") detail = await checkTally();
       else if (input.id === "businesscentral") {
         const result = await readBusinessCentral({ resource: "companies" });
         detail = { companies: result.records.length, fake: result.fake };
@@ -36,7 +36,8 @@ const connectorHealth = defineFinanceTool({
     } catch (error) {
       return {
         id: input.id, ok: false, latencyMs: Date.now() - started,
-        code: (error as { code?: string }).code ?? "unavailable",
+        // A provider's code is text; an MCP error's (a timeout, a closed connection) is a number.
+        code: String((error as { code?: string | number }).code ?? "unavailable"),
         error: error instanceof Error ? error.message : "Connector check failed.",
       };
     }

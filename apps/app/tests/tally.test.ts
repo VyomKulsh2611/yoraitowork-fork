@@ -7,7 +7,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
-import { parseTallyImportReply, readTallyCollection, tallyConnectorEnvironment, setTallyConnection, tallyConfigFromEnv, resolveTallyCommand, writeTallyVoucher } from "../src/finance/connectors/tally/client";
+import { parseTallyImportReply, readTallyCollection, tallyCompanyProblem, tallyConnectorEnvironment, setTallyConnection, tallyConfigFromEnv, resolveTallyCommand, writeTallyVoucher } from "../src/finance/connectors/tally/client";
 import { createFinanceToolRegistry } from "../src/finance/tools";
 
 // YoraitoWork reaches TallyPrime through yoraito-core's tally_* MCP tools. This fake answers those tools the way
@@ -333,6 +333,54 @@ describe("Tally through yoraito-core's connector", () => {
     expect(readFileSync(write.path!, "utf8")).toContain("<LEDGERNAME>Freight on stock</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-70.00</AMOUNT>"
       + "<INVENTORYALLOCATIONS.LIST><STOCKITEMNAME>Widget B</STOCKITEMNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-70.00</AMOUNT>"
       + "<BATCHALLOCATIONS.LIST><GODOWNNAME>Main store</GODOWNNAME><BATCHNAME>L9</BATCHNAME><AMOUNT>-70.00</AMOUNT></BATCHALLOCATIONS.LIST></INVENTORYALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>");
+  });
+
+  test("a voucher file has the date and voucher type as Tally reads them, debits marked, and a name Windows takes", async () => {
+    const root = mkdtempSync(join(tmpdir(), "yoraito-tally-file-"));
+    roots.push(root);
+    process.env.YORAITO_TALLY_MODE = "file";
+    process.env.YORAITO_TALLY_COMPANY = "Demo Company";
+    process.env.YORAITO_TALLY_OUTBOX_DIR = join(root, "outbox");
+    process.env.YORAITO_TALLY_IDEMPOTENCY_DIR = root;
+    const lines = [{ ledger: "Duty on stock", amount: -70 }, { ledger: "Broker", amount: 70 }];
+    const write = await writeTallyVoucher({ voucher: { date: "2026-11-30", voucherType: "Cost journal", narration: "Duty", lines }, idempotencyKey: "stock-cost:Doc 1:Duty:2026-11-30" });
+    expect(write.path).toMatch(/[\\/]outbox[\\/]stock-cost-Doc 1-Duty-2026-11-30-[0-9a-f]{8}\.xml$/);
+    const xml = readFileSync(write.path!, "utf8");
+    expect(xml).toContain('<VOUCHER VCHTYPE="Cost journal" ACTION="Create"><DATE>20261130</DATE><VOUCHERTYPENAME>Cost journal</VOUCHERTYPENAME><ISOPTIONAL>Yes</ISOPTIONAL>');
+    expect(xml).toContain("<LEDGERNAME>Duty on stock</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-70.00</AMOUNT>");
+    expect(xml).toContain("<LEDGERNAME>Broker</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>70.00</AMOUNT>");
+    await expect(writeTallyVoucher({ voucher: { date: "30/11/2026", voucherType: "Journal", narration: "x", lines }, idempotencyKey: "bad-date" })).rejects.toThrow("is not a date Tally can read");
+  });
+
+  test("the check fails with the open companies named when the saved company is not one of them", async () => {
+    await fakeConnector();
+    const registry = createFinanceToolRegistry();
+    expect(await registry.call("finance.connector.health", { id: "tally" })).toMatchObject({ ok: true, detail: { company: "Demo Company", companies: 1 } });
+    expect(await registry.call("connector.tally.health", {})).toMatchObject({ ok: true, records: 1 });
+    process.env.YORAITO_TALLY_COMPANY = "Demo";
+    expect(await registry.call("finance.connector.health", { id: "tally" })).toMatchObject({ ok: false, error: expect.stringContaining('The company "Demo" is not open in TallyPrime. Open now: "Demo Company"') });
+    expect(await registry.call("connector.tally.health", {})).toMatchObject({ ok: false, error: expect.stringContaining("is not open") });
+  });
+
+  test("a company name is matched whatever its spaces, case and dashes, and is never guessed between two", () => {
+    const open = [{ name: "Demo Traders - (from 1-Apr-23) - (from 1-Apr-24)" }];
+    expect(tallyCompanyProblem("Demo Traders - (from 1-Apr-23) - (from 1-Apr-24)", open)).toBeNull();
+    expect(tallyCompanyProblem("demo traders \u2013 (from 1-Apr-23)  -\u00a0(from 1-Apr-24)", open)).toBeNull();
+    expect(tallyCompanyProblem("Demo Traders", open)).toContain("copy its name exactly");
+    expect(tallyCompanyProblem("DEMO", [{ name: "Demo" }, { name: "demo" }])).toContain("is not open");
+    expect(tallyCompanyProblem("Demo", [])).toContain("no company is open");
+  });
+
+  test("a check that fails with a numeric code still says why, and a missing connector is explained in plain words", async () => {
+    process.env.YORAITO_TALLY_COMPANY = "Demo Company";
+    setTallyConnection(async () => { throw Object.assign(new Error("Request timed out"), { code: -32001 }); });
+    expect(await createFinanceToolRegistry().call("finance.connector.health", { id: "tally" })).toMatchObject({ ok: false, code: "-32001", error: "Request timed out" });
+    setTallyConnection(undefined);
+    const path = process.env.PATH;
+    process.env.PATH = "";
+    try {
+      expect(await createFinanceToolRegistry().call("finance.connector.health", { id: "tally" })).toMatchObject({ ok: false, error: expect.stringContaining("came without the Tally connector") });
+    } finally { process.env.PATH = path; }
   });
 
   test("still parses Tally's import counters, including the IMPORTRESULT form", () => {
