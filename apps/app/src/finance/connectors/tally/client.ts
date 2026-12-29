@@ -517,7 +517,10 @@ async function startServer(config: TallyConfig): Promise<Client> {
   try {
     await client.connect(transport);
   } catch (error) {
-    throw new TallyConnectError(`Could not start the Tally connector (${command}). This install has no bundled connector: install yoraito-core with its mcp extra so that yoraito-tally-mcp is on the PATH, set YORAITO_TALLY_MCP_COMMAND, or use file mode. ${error instanceof Error ? error.message : String(error)}`);
+    const why = error instanceof Error ? error.message : String(error);
+    throw new TallyConnectError(process.env.YORAITO_TALLY_BUNDLED_COMMAND?.trim()
+      ? `Could not start the Tally connector (${command}). ${why}`
+      : `This installation of YoraitoWork came without the Tally connector, the small program that talks to TallyPrime, so nothing could be read. Ask whoever set up YoraitoWork for an installer that includes it, or use Mode file with files exported from Tally. (For the person who set it up: could not start ${command}; put the connector in the app's resources/tally-connector folder, or install yoraito-core with its mcp extra. ${why})`);
   }
   return client;
 }
@@ -536,6 +539,32 @@ export async function callTallyTool(name: string, args: Record<string, unknown>,
   } finally {
     if (!connectOverride) await client.close().catch(() => undefined);
   }
+}
+
+/** A company name without what people cannot see or type: case, repeated or special spaces, and the different dashes. */
+function plainCompanyName(name: string): string {
+  return name.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\p{Pd}/gu, "-").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/**
+ * Why the configured company cannot be read, or null when it is open in TallyPrime. Listing the companies works
+ * whatever name is saved, so without this a check passed with a wrong name and the first flow failed instead.
+ */
+export function tallyCompanyProblem(company: string, open: TallyRecord[]): string | null {
+  const names = open.map((record) => String(record.name ?? "").trim()).filter(Boolean);
+  if (!names.length) return "TallyPrime is running but no company is open in it. Open the company in TallyPrime, then check again.";
+  if (names.includes(company)) return null;
+  const same = names.filter((name) => plainCompanyName(name) === plainCompanyName(company));
+  if (same.length === 1) return null;
+  return `The company "${company}" is not open in TallyPrime. Open now: ${names.map((name) => `"${name}"`).join(", ")}. Open the company in TallyPrime, or copy its name exactly as shown here into Company.`;
+}
+
+/** Read the companies open in TallyPrime and make sure the configured one is among them. File mode only reads its folder. */
+export async function checkTally(config: TallyConfig = tallyConfigFromEnv()): Promise<{ company: string; companies: number }> {
+  const open = (await readTallyCollection({ collection: "companies", config })).records;
+  const problem = config.mode === "file" ? null : tallyCompanyProblem(config.company, open);
+  if (problem) throw new Error(problem);
+  return { company: config.company, companies: open.length };
 }
 
 async function readThroughCore(input: { collection: string; from?: string; to?: string; items?: string[] }, config: TallyConfig): Promise<TallyReadResult> {

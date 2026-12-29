@@ -64,7 +64,7 @@ export const connectorSetup: Record<ConnectorId, ConnectorSetup> = {
     steps: [
       "Open TallyPrime with the company loaded.",
       "In TallyPrime press F1 (Help), then Settings, then Connectivity. Set TallyPrime to act as Server (or Both) on port 9000.",
-      "Below, keep 'TallyPrime, open on this computer' and the address http://127.0.0.1:9000, and type the company's name exactly as TallyPrime shows it.",
+      "Below, keep 'TallyPrime, open on this computer' and the address http://127.0.0.1:9000, and type the company's name exactly as TallyPrime shows it, with any dates in brackets that are part of the name.",
       "Choose Save, then Check. TallyPrime must stay open while YoraitoWork reads from it.",
     ],
     alternative: "No live TallyPrime? Choose 'XML files exported from Tally' and give the folder they are in.",
